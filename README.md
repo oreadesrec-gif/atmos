@@ -31,14 +31,14 @@ Sous Windows, le rendu d'Apple s'écoute sur iPhone ou iPad : MP4 « Music » ex
 
 ## Ce que valent les chiffres
 
-- **5.1** : la mesure de référence. Dolby mesure toujours la loudness d'un mix Atmos sur un re-render 5.1. Downmix et trims manuels du fichier sont appliqués.
+- **5.1** : la mesure de référence, sur le même signal que le Renderer (re-render 5.1 avec downmix et trims). Trims automatiques : −3 dB sur surrounds et plafonds, par source et selon sa position ; la courbe exacte n'est pas publiée.
 - **7.1.4** : indicatif, pondérations BS.1770 pour l'immersif.
-- **Binaural** : exact si l'export binaural du Renderer est déposé avec le master ; sinon c'est une estimation par HRTF (KU100), marquée comme telle. L'app propose de la calibrer dès qu'elle dispose d'un export réel.
+- **Binaural** : exact si l'export binaural du Renderer est déposé avec le master ; sinon c'est une estimation par HRTF (KU100), marquée comme telle. Déposer deux ou trois masters avec leurs re-renders 5.1 et BIN permet de régler l'appli sur le Renderer (`src/learn.js`) ; elle affiche alors l'écart obtenu sur des titres mis de côté.
 
 Limites connues :
 
-- les trims 5.1 « automatiques » de Dolby ne sont pas publiés et comptent pour 0 dB ;
-- Near, Mid et Far sont rendus de la même façon, Off est respecté ;
+- le limiteur de la sortie de mesure de Dolby et le spatial coding ne sont pas reproduits ;
+- Near, Mid et Far ne diffèrent que par le niveau appris, sans réverbération ; Off est respecté ;
 - la balance avant/arrière manuelle, la divergence d'objet, le HOA et les matrices sont ignorés, avec un avertissement.
 
 ## Vérifications

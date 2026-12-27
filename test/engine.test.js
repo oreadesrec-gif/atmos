@@ -75,10 +75,10 @@ test('ADM : bed, objet et métadonnées Dolby', async () => {
   assert.deepEqual(r.sources.slice(0, 10).map((s) => s.label), ['L', 'R', 'C', 'LFE', 'Lss', 'Rss', 'Lrs', 'Rrs', 'Ltm', 'Rtm']);
 });
 
-test('objet au centre avant = canal C ; objet latéral = +1,5 dB', async () => {
+test('objet au centre avant = canal C ; objet latéral = +1,5 dB, −3 dB de trim en 5.1', async () => {
   const c = await run(admBwf([obj([at(0, 1, 0)])]));
   const s = await run(admBwf([obj([at(-1, 0, 0)])]));
-  near(s.m51.integrated - c.m51.integrated, 1.49, 0.02);
+  near(s.m51.integrated - c.m51.integrated, 1.49 - 3, 0.02);
   near(s.m714.integrated - c.m714.integrated, 1.49, 0.02);
   const h = await run(admBwf([obj([at(-1, 1, 1)])]));
   near(h.m714.integrated, c.m714.integrated, 0.02, 'plafond pondéré à 0 dB');
@@ -92,7 +92,10 @@ test('modes de downmix 5.1', () => {
   assert.deepEqual(g(side, 'direct'), [0.707, 0, 0, 0.707, 0]);
   near(g(half, 'standard')[3], Math.SQRT2, 0.001);
   const trim = { auto: false, center: 0, surround: -3, height: -6 };
-  near(gains51({ ...side, z: 1 }, 'standard', trim)[3], dB(-9), 1e-6);
+  near(gains51({ ...side, z: 1 }, 'standard', trim)[3], dB(-6), 1e-6, 'maximum des deux trims, pas leur somme');
+  near(gains51({ ...side, z: 0 }, 'standard', trim)[3], dB(-3), 1e-6);
+  near(gains51({ ...side, z: 0 }, 'standard', { auto: true })[3], dB(-3), 1e-6, 'automatique = −3 dB');
+  near(gains51({ ...side, x: 0, y: 1, z: 0 }, 'standard', { auto: true })[2], 1, 1e-6, "à l'écran : pas de trim");
   near(gains51({ ...side, z: 1 }, 'standard', trim, true)[3], 1, 1e-6, 'trim ignoré pour cet objet');
 });
 
@@ -100,7 +103,8 @@ test('choix du downmix et trims lus dans le fichier', async () => {
   const t = [obj([at(-1, 0, 0)])];
   const m = async (d, o) => (await run(admBwf(t, { dbmd: dbmdBytes(d) }), o)).m51.integrated;
   const std = await m({ warp: 3, modes: [3] });
-  near(await m({ warp: 3, modes: [3], trim: { center: 0, surround: -3, height: 0 } }), std - 3, 0.01);
+  near(await m({ warp: 3, modes: [3], trim: { center: 0, surround: 0, height: 0 } }), std + 3, 0.01);
+  near(await m({ warp: 3, modes: [3], trim: { center: 0, surround: -6, height: 0 } }), std - 3, 0.01);
   const dir = await m({ warp: 0, modes: [3] });
   assert.ok(dir < std - 0.3);
   near(await m({ warp: 0, modes: [3] }, { mode51: 'standard' }), std, 1e-9);

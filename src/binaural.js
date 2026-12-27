@@ -34,7 +34,9 @@ const LEFT = VEC.length, RIGHT = LEFT + 1; // sorties directes, sans HRTF
 const HALF = Math.SQRT1_2;
 
 export class Binaural {
-  constructor(fs) {
+  // `levels` : correction en dB par mode binaural, apprise d'un export du Renderer.
+  constructor(fs, levels = null) {
+    this.level = (s) => (levels && !s.lfe ? 10 ** ((levels[s.binaural] ?? levels.mid ?? 0) / 20) : 1);
     const r = fs >= 144000 ? 4 : fs >= 72000 ? 2 : 1;
     this.n = 1024 * r;
     this.block = 768 * r;
@@ -99,6 +101,11 @@ export class Binaural {
 
   // Répartition d'une source sur les filtres : liste [filtre, gain].
   route(src, p) {
+    const k = this.level(src);
+    return this.place(src, k === 1 ? p : { ...p, gain: p.gain * k });
+  }
+
+  place(src, p) {
     if (src.lfe) return [[LEFT, HALF * p.gain], [RIGHT, HALF * p.gain]];
     if (src.binaural === 'off') {
       const t = ((p.x + 1) * Math.PI) / 4;

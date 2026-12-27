@@ -176,8 +176,27 @@ function snap(pos, x, y, z, max) {
 
 const dB = (v) => 10 ** (v / 20);
 
-// Gains 5.1 [L R C Ls Rs] selon le downmix choisi dans le Renderer.
-export function gains51(b, mode, trim, bypass) {
+// Trims : atténuation par source, avant le rendu, selon sa position. D'après la
+// documentation du Renderer 5.5 : −3 dB par défaut (surrounds, plafonds), et maximum
+// des deux trims (au plafond, la position avant/arrière ne compte plus). La forme de la
+// rampe entre l'avant (y = 1) et le plein effet n'est pas publiée : plusieurs lois sont
+// proposées, src/learn.js choisit d'après un export réel. LAWS[0] est la loi par défaut.
+export const LAWS = [];
+for (const beds of [true, false]) for (const full of [0, -1]) for (const p of [1, 0.5, 2]) LAWS.push({ beds, full, p });
+LAWS.push({ none: true }, { out: true }); // sans trim ; surround appliqué en sortie sur Ls/Rs
+export const AUTO = { center: 0, surround: -3, height: -3 };
+const valuesOf = (t) => (!t || t.auto ? AUTO : t);
+
+export function trimDb(b, trim, bed) {
+  const law = trim.law ?? LAWS[0], v = valuesOf(trim);
+  if (law.none || law.out || (bed && !law.beds)) return 0;
+  const y = Math.max(0, Math.min(1, (1 - b.y) / (1 - law.full))) ** law.p, z = Math.max(0, Math.min(1, b.z));
+  const s = v.surround * y, h = v.height * z;
+  return Math.abs(s) > Math.abs(h) ? s : h;
+}
+
+// Gains 5.1 [L R C Ls Rs] selon le downmix choisi dans le Renderer. `trim` null : aucun trim.
+export function gains51(b, mode, trim, bypass, bed = false) {
   let g;
   if (mode === 'direct') g = panBlock('5.1', b);
   else if (mode === 'balance') g = panBlock('5.1', b, Math.max(-1, 2 * b.y - 1)); // position Y × 2 (TS 103 420, warp_mode 1)
@@ -187,10 +206,8 @@ export function gains51(b, mode, trim, bypass) {
       ? [L, R, C, Lss + dB(-1.2) * Lrs + dB(-6.2) * Rrs, Rss + dB(-6.2) * Lrs + dB(-1.2) * Rrs]
       : [L, R, C, Lss + Lrs, Rss + Rrs];
   }
-  if (trim && !trim.auto && !bypass) {
-    const h = dB(trim.height * Math.max(0, Math.min(1, b.z)));
-    const s = dB(trim.surround);
-    g = [g[0] * h, g[1] * h, g[2] * h * dB(trim.center), g[3] * h * s, g[4] * h * s];
-  }
-  return g;
+  if (!trim || bypass || trim.law?.none) return g;
+  const v = valuesOf(trim);
+  const k = dB(trim.law?.out ? v.height * Math.max(0, Math.min(1, b.z)) : trimDb(b, trim, bed)), s = trim.law?.out ? k * dB(v.surround) : k;
+  return [g[0] * k, g[1] * k, g[2] * k * dB(v.center), g[3] * s, g[4] * s];
 }

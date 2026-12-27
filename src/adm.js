@@ -85,7 +85,7 @@ function admScene(wav, base) {
   const db = wav.chunks.dbmd ? parseDbmd(wav.chunks.dbmd) : null;
   const xml = new TextDecoder().decode(wav.chunks.axml);
   const adm = parseAdm(xml, fs);
-  if (!wav.chunks.dbmd) base.warnings.push('Pas de bloc Dolby « dbmd » : downmix 5.1 et modes binauraux par défaut.');
+  if (!wav.chunks.dbmd) base.warnings.push('Pas de bloc Dolby « dbmd » : downmix, trims et modes binauraux par défaut.');
 
   const byUid = new Map(chna.map((c) => [c.uid, c]));
   const sources = [];
@@ -141,7 +141,6 @@ function admScene(wav, base) {
   if (!sources.length) for (const c of chna) add(c, null);
   if (!sources.length) throw new Error("ADM lu, mais aucune piste n'a pu être associée à un bed ou un objet.");
   if (unsupported.size) base.warnings.push(`Éléments ADM ignorés : ${[...unsupported].join(', ')}.`);
-  if (db?.trim51?.auto) base.warnings.push('Trims 5.1 « automatiques » : valeurs non publiées par Dolby, comptées à 0 dB.');
   if (db?.trim51?.balance) base.warnings.push('Balance avant/arrière 5.1 manuelle non simulée.');
   return {
     ...base, kind: 'adm', layout: 'Atmos', sources,

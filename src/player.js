@@ -41,8 +41,8 @@ export class Player {
   request(at) {
     this.seq++;
     this.first = true; this.done = this.ended = false; this.waiting = false;
-    const { id, file, mode, mode51, muted } = this.spec;
-    this.worker.postMessage({ render: { id, file, mode, mode51, muted, at, seq: this.seq } });
+    const { id, file, mode, mode51, muted, profile } = this.spec;
+    this.worker.postMessage({ render: { id, file, mode, mode51, muted, profile, at, seq: this.seq } });
     this.pull();
   }
 

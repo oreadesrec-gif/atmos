@@ -2,7 +2,7 @@
 // quelconque, dans un seul format, avec sources coupées ou isolées.
 import { parseWav, decode } from './wav.js';
 import { buildScene } from './adm.js';
-import { Voice } from './analyze.js';
+import { Voice, trimOf } from './analyze.js';
 import { Binaural } from './binaural.js';
 import { FORMATS } from './formats.js';
 
@@ -26,21 +26,25 @@ export class RenderStream {
   }
 
   // `muted` : tableau de booléens, un par source. À faire suivre d'un seek().
-  configure({ mode = 'bin', mode51 = 'auto', muted = [] } = {}) {
+  configure({ mode = 'bin', mode51 = 'auto', muted = [], profile = null } = {}) {
     if (this.stereo) mode = 'bin';
     this.mode = mode;
     this.muted = muted;
     this.names = FORMATS[mode];
-    // Le stéréo Lo/Ro est dérivé d'un 5.1 standard ; les trims lus dans le fichier ne valent que pour le 5.1.
-    this.mode51 = mode === '2.0' ? 'standard' : mode51 !== 'auto' ? mode51 : this.scene.meta?.downmix51 ?? 'standard';
-    this.trim = mode === '2.0' ? null : this.scene.meta?.trim51;
+    // Le stéréo est un repli du 5.1 : même downmix et mêmes trims, comme dans le Renderer.
+    this.mode51 = mode51 !== 'auto' ? mode51 : this.scene.meta?.downmix51 ?? 'standard';
+    this.trim = trimOf(this.scene, profile);
+    this.levels = profile?.bin ?? null;
   }
 
   seek(seconds) {
     this.t = Math.max(0, Math.min(this.scene.frames, Math.round(seconds * this.sampleRate)));
     if (this.stereo) return;
     const binaural = this.mode === 'bin';
-    if (binaural) (this.bin ??= new Binaural(this.sampleRate)).reset();
+    if (binaural) {
+      if (this.binFor !== JSON.stringify(this.levels)) { this.bin = new Binaural(this.sampleRate, this.levels); this.binFor = JSON.stringify(this.levels); }
+      this.bin.reset();
+    }
     this.voices = this.scene.sources.map((s) => new Voice(s, binaural ? null : this.mode51, this.trim, binaural ? this.bin : null).seek(this.t));
   }
 

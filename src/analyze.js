@@ -1,7 +1,7 @@
 // Chaîne complète : lecture → rendu 5.1 / 7.1.4 / binaural → mesures.
 import { parseWav, decode } from './wav.js';
 import { buildScene } from './adm.js';
-import { gains51, panBlock } from './panner.js';
+import { gains51, panBlock, LAWS } from './panner.js';
 import { Meter } from './loudness.js';
 import { Binaural } from './binaural.js';
 
@@ -14,14 +14,14 @@ const BUS714 = {
 };
 const N51 = 5, NG = 16; // 5 gains 5.1 + 11 gains 7.1.4
 
-export async function analyze(reader, { mode51 = 'auto', onProgress = () => {}, onRender = null } = {}) {
+export async function analyze(reader, { mode51 = 'auto', profile = null, onProgress = () => {}, onRender = null } = {}) {
   const wav = await parseWav(reader);
   const scene = buildScene(wav);
   const fs = scene.sampleRate;
   if (scene.frames < fs * 0.4) throw new Error('Fichier trop court pour une mesure de loudness (moins de 400 ms).');
 
   const mode = mode51 !== 'auto' ? mode51 : scene.meta?.downmix51 ?? 'standard';
-  const bin = scene.kind === 'stereo' ? null : new Binaural(fs);
+  const bin = scene.kind === 'stereo' ? null : new Binaural(fs, profile?.bin);
   const B = bin ? bin.block : 4096;
   const meters = {};
   const has714 = bin && scene.layout !== '5.1';
@@ -29,7 +29,7 @@ export async function analyze(reader, { mode51 = 'auto', onProgress = () => {}, 
   if (bin) {
     meters.m51 = new Meter(fs, BUS51.names, BUS51.w);
     if (has714) meters.m714 = new Meter(fs, BUS714.names, BUS714.w);
-    voices = scene.sources.map((s) => new Voice(s, mode, scene.meta?.trim51, bin));
+    voices = scene.sources.map((s) => new Voice(s, mode, trimOf(scene, profile), bin));
   }
   meters.binaural = new Meter(fs, ['G', 'D'], [1, 1]);
 
@@ -82,6 +82,9 @@ export async function analyze(reader, { mode51 = 'auto', onProgress = () => {}, 
   };
 }
 
+// Trims d'un master Atmos (automatiques par défaut) ; un simple WAV multicanal n'en a pas.
+export const trimOf = (scene, profile) => (scene.kind === 'adm' ? { ...(scene.meta.trim51 ?? { auto: true }), law: LAWS[profile?.law ?? 0] } : null);
+
 const NONE = new Float64Array(0);
 const PARAMS = ['x', 'y', 'z', 'w', 'd', 'h', 'gain'];
 
@@ -111,7 +114,7 @@ export class Voice {
   gains(b) {
     if (!this.mode) return NONE; // écoute seule : pas de rendu enceintes
     if (this.src.lfe) return Float64Array.of(b.gain);
-    const g = Float64Array.from([...gains51(b, this.mode, this.trim, this.src.trimBypass), ...panBlock('7.1.4', b)]);
+    const g = Float64Array.from([...gains51(b, this.mode, this.trim, this.src.trimBypass, this.src.kind === 'bed'), ...panBlock('7.1.4', b)]);
     for (let k = 0; k < g.length; k++) g[k] *= b.gain;
     return g;
   }

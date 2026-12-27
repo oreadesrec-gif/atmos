@@ -2,7 +2,7 @@ import { sliding, toLufs } from './loudness.js';
 import { Player } from './player.js';
 import { FORMATS } from './formats.js';
 import { drawRoom, drawMeters } from './monitor.js';
-import { fmt, clock, verdict, pair, binauralOf, calibration, fiveOf, check51, album, table, toCsv, toTsv, MODES } from './report.js';
+import { fmt, clock, verdict, pair, binauralOf, fiveOf, check51, album, table, toCsv, toTsv, MODES } from './report.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -24,7 +24,7 @@ const CHECK = 'M3 8.5l3.2 3.2L13 5', CROSS = 'M4 4l8 8M12 4l-8 8', DOWN = 'M3 6l
 
 // --- État -----------------------------------------------------------------
 const DEFAULTS = { target: -18, tpMax: -1, mode51: 'auto', offset: 0 };
-const settings = { ...DEFAULTS, match: false, monitor: false };
+const settings = { ...DEFAULTS, match: false, monitor: false, profile: null };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('atmos-loudness') ?? '{}')); } catch { /* stockage indisponible */ }
 const items = [];
 let nextId = 1;
@@ -50,7 +50,7 @@ function pump() {
     };
     w.onerror = (e) => { it.status = 'error'; it.error = `Analyse interrompue (${e.message || 'mémoire insuffisante ?'}).`; end(); };
     it.stop = end;
-    w.postMessage({ file: it.file, mode51: settings.mode51 });
+    w.postMessage({ file: it.file, mode51: settings.mode51, profile: settings.profile });
     render();
   }
 }
@@ -86,13 +86,6 @@ function render() {
   $('results').hidden = !items.length;
   const shown = items.filter((i) => !taken.has(i.id));
 
-  const cal = calibration(items.filter((i) => i.result), refs);
-  const c = $('calib');
-  c.hidden = !cal || Math.abs(cal.offset - offset) < 0.05 || !items.some((i) => i.result?.m51 && !refs.has(i.id));
-  if (!c.hidden) c.replaceChildren(
-    el('span', {}, `Vos exports binauraux réels se situent à ${fmt(cal.offset, true)} dB de l’estimation (${cal.count} titre${cal.count > 1 ? 's' : ''}${cal.count > 1 ? `, dispersion ${fmt(cal.spread)} dB` : ''}).`),
-    el('button', { id: 'apply', type: 'button', onclick: () => { settings.offset = cal.offset; save(); } }, `Calibrer à ${fmt(cal.offset, true)} dB`));
-
   const gap = check51(items, real51), g = $('gap');
   g.hidden = !gap;
   if (gap) {
@@ -101,6 +94,8 @@ function render() {
       ? `Contrôle 5.1 : l’appli donne la même loudness que le Renderer à 0,1 dB près (${titles}).`
       : `Contrôle 5.1 : l’appli mesure ${same ? fmt(gap.min, true) : `${fmt(gap.min, true)} à ${fmt(gap.max, true)}`} dB par rapport au Renderer (${titles}). Les titres sans export 5.1 peuvent avoir un écart du même ordre.`;
   }
+
+  showLearning(items, refs, real51);
 
   const al = album(items, refs, offset), box = $('album');
   box.hidden = !al || al.count < 2;
@@ -201,6 +196,7 @@ function details(it, list, b, refs, taken) {
   if (r.mode51) info.push(['Downmix 5.1', `${MODES[r.mode51]}${settings.mode51 !== 'auto' ? ' (imposé)' : m?.downmix51 ? ' (lu dans le fichier)' : ' (par défaut)'}`]);
   if (five) info.push(['Source 5.1', five.name]);
   const t = m?.trim51;
+  if (r.kind === 'adm' && (!t || t.auto)) info.push(['Trims 5.1', 'automatiques, −3 dB sur surrounds et plafonds']);
   if (t && !t.auto) info.push(['Trims 5.1', `centre ${fmt(t.center, true)}, surround ${fmt(t.surround, true)}, plafond ${fmt(t.height, true)} dB`]);
   const modes = Object.entries(m?.binaural ?? {});
   if (modes.length) info.push(['Modes binauraux', modes.map(([k, n]) => `${n} ${k[0].toUpperCase() + k.slice(1)}`).join(', ')]);
@@ -316,7 +312,7 @@ function spec(it) {
     const all = list.map((x) => x.lufs).filter(Number.isFinite);
     if (all.length > 1 && Number.isFinite(v.lufs)) gain += Math.min(...all) - v.lufs;
   }
-  return { id: v.id, file: v.file, mode: v.mode, mode51: settings.mode51, muted: v.real ? [] : mutedOf(it), gain: 10 ** (gain / 20),
+  return { id: v.id, file: v.file, mode: v.mode, mode51: settings.mode51, profile: settings.profile, muted: v.real ? [] : mutedOf(it), gain: 10 ** (gain / 20),
     channels: FORMATS[v.mode].length, sampleRate: v.r.sampleRate, duration: v.r.duration };
 }
 
@@ -464,12 +460,77 @@ $('rgo').onclick = () => {
     download(blob, name);
     stopExport(`${name} enregistré.${clipped ? ` Attention : ${clipped} échantillons écrêtés à 0 dBFS.` : ''}`);
   };
-  w.postMessage({ export: { file: it.file, mode, mode51: settings.mode51, muted, gain: mode === 'bin' ? 10 ** (settings.offset / 20) : 1 } });
+  w.postMessage({ export: { file: it.file, mode, mode51: settings.mode51, profile: settings.profile, muted, gain: mode === 'bin' ? 10 ** (settings.offset / 20) : 1 } });
 };
 function download(blob, name) {
   const a = el('a', { href: URL.createObjectURL(blob), download: name });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// --- Apprentissage ---------------------------------------------------------
+function reanalyse() {
+  player.close();
+  for (const i of items) if (i.status === 'running' || i.result?.m51) {
+    if (i.worker) { i.worker.terminate(); i.worker = null; running--; }
+    i.status = 'queued'; i.result = null;
+  }
+  save(); pump();
+}
+let learning = null;
+const teachers = (list, refs, real51) => list.filter((i) => i.result?.kind === 'adm').map((i) => {
+  const b = refs.get(i.id);
+  return { item: i, five: real51.get(i.id), bin: b && engineOf(b.name) === 'Dolby' ? b : null };
+}).filter((x) => x.five || x.bin);
+const keyOf = (t) => t.map((x) => [x.item, x.five, x.bin].map((f) => (f ? `${f.name}:${f.file.size}` : '')).join('|')).join('||');
+
+function showLearning(list, refs, real51) {
+  const box = $('learn'), p = settings.profile, t = teachers(list, refs, real51), fresh = t.length && p?.key !== keyOf(t);
+  box.hidden = !learning && !p && !fresh;
+  if (box.hidden) return;
+  if (learning) {
+    box.replaceChildren(el('span', { id: 'lstate' }, learning.text), el('button', { id: 'lstop', type: 'button', onclick: () => { learning.stop(); learning = null; render(); } }, 'Annuler'));
+    return;
+  }
+  const kids = [];
+  if (p) {
+    const part = (n, q) => (q ? `${n} ${fmt(q.blind ?? q.fit)} dB` : null);
+    const gaps = [part('5.1', p.five), part('binaural', p.binaural)].filter(Boolean).join(', ');
+    const blind = (p.five?.blind ?? p.binaural?.blind) != null;
+    kids.push(el('span', {}, `Réglé sur votre Renderer avec ${p.titles} titre${p.titles > 1 ? 's' : ''}. ${blind ? 'Écart maximal sur un titre mis de côté pendant le réglage' : 'Écart restant sur ce titre'} : ${gaps}.${blind ? '' : ' Un second titre permettra de vérifier la précision.'}${p.five?.weak ? ' Ces titres ont trop peu de son sur les côtés et au plafond pour régler les trims 5.1 : ajoutez-en un plus immersif.' : ''}`),
+      el('button', { id: 'lforget', type: 'button', onclick: () => { settings.profile = null; reanalyse(); } }, 'Oublier'));
+  }
+  if (fresh) kids.push(el('span', {}, `${t.length} titre${t.length > 1 ? 's ont' : ' a'} un export du Renderer.`),
+    el('button', { id: 'lgo', type: 'button', className: 'main', onclick: () => learn(t) }, p ? 'Régler à nouveau' : 'Régler l’appli sur le Renderer'));
+  box.replaceChildren(...kids);
+}
+
+async function learn(t) {
+  let w = null;
+  const job = (learning = { text: 'Réglage en cours…', stop: () => w?.terminate() });
+  const show = (text) => { job.text = text; const s = $('lstate'); if (s) s.textContent = text; };
+  render();
+  const ask = (msg, onP) => new Promise((ok, ko) => {
+    w = new Worker(WORKER_URL);
+    w.onmessage = ({ data }) => { if (data.progress != null) { onP?.(data.progress); return; } w.terminate(); if (data.error) ko(new Error(data.error)); else ok(data); };
+    w.onerror = (e) => { w.terminate(); ko(new Error(e.message || 'mémoire insuffisante ?')); };
+    w.postMessage(msg);
+  });
+  try {
+    const seen = [];
+    for (const [k, x] of t.entries()) {
+      const { seen: o } = await ask({ learn: { file: x.item.file, five: x.five?.file, bin: x.bin?.file, mode51: settings.mode51 } },
+        (v) => show(`Comparaison avec le Renderer, titre ${k + 1} sur ${t.length}, ${Math.round(v * 100)} %`));
+      if (learning !== job) return;
+      seen.push(o);
+    }
+    const { profile } = await ask({ conclude: seen });
+    if (learning !== job) return;
+    settings.profile = { ...profile, key: keyOf(t) };
+    settings.offset = 0;
+    learning = null;
+    reanalyse();
+  } catch (e) { if (learning === job) { learning = null; say(`Réglage impossible : ${e.message}`); render(); } }
 }
 
 // --- Commandes ------------------------------------------------------------
@@ -484,17 +545,13 @@ for (const k of ['target', 'tpMax', 'offset']) {
 }
 $('mode51').onchange = (e) => {
   settings.mode51 = e.target.value;
-  player.close();
-  for (const i of items) if (i.status === 'running' || i.result?.m51) {
-    if (i.worker) { i.worker.terminate(); i.worker = null; running--; }
-    i.status = 'queued'; i.result = null;
-  }
-  save(); pump();
+  settings.profile = null; // appris avec un autre downmix
+  reanalyse();
 };
 $('settings').onsubmit = (e) => e.preventDefault();
 $('pick').onclick = () => $('files').click();
 $('files').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
-$('clear').onclick = () => { player.close(); for (const i of items) if (i.worker) { i.worker.terminate(); running--; } items.length = 0; notice = ''; say(''); render(); };
+$('clear').onclick = () => { learning?.stop(); learning = null; player.close(); for (const i of items) if (i.worker) { i.worker.terminate(); running--; } items.length = 0; notice = ''; say(''); render(); };
 const rows = () => table(items, pair(items).refs, settings);
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(toTsv(rows())); say('Tableau copié : collez-le dans Excel, Numbers ou un mail.'); } catch { say('Copie refusée par le navigateur.'); }

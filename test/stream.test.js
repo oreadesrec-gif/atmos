@@ -47,13 +47,14 @@ for (const mode of ['bin', '5.1', '7.1.4']) test(`écoute ${mode} : même signal
   assert.equal(await s.next(), null);
 });
 
-test('stéréo Lo/Ro : coefficients Dolby, LFE écarté', async () => {
+test('stéréo Lo/Ro : coefficients Dolby, trims 5.1 appliqués, LFE écarté', async () => {
   const lv = { L: 0.1, R: 0.02, C: 0.2, LFE: 0.9, Lss: 0.03, Rss: 0.05, Lrs: 0.04, Rrs: 0.06 };
   const s = await open(admBwf(Object.entries(lv).map(([bed, a]) => ({ bed, audio: new Float32Array(fs).fill(a) }))));
   s.configure({ mode: '2.0' }); s.seek(0);
   const { out } = await collect(s);
-  assert.ok(Math.abs(out[0][5000] - (0.1 + Math.SQRT1_2 * (0.2 + 0.07))) < 1e-5);
-  assert.ok(Math.abs(out[1][5000] - (0.02 + Math.SQRT1_2 * (0.2 + 0.11))) < 1e-5);
+  const t = 10 ** (-3 / 20); // trim automatique des surrounds
+  assert.ok(Math.abs(out[0][5000] - (0.1 + Math.SQRT1_2 * (0.2 + 0.07 * t))) < 1e-5);
+  assert.ok(Math.abs(out[1][5000] - (0.02 + Math.SQRT1_2 * (0.2 + 0.11 * t))) < 1e-5);
 });
 
 test('solo et mute : la somme des parties redonne le tout, positions conservées', async () => {

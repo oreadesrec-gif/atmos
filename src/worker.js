@@ -1,5 +1,6 @@
 import { analyze } from './analyze.js';
 import { RenderStream, exportWav } from './stream.js';
+import { observe, conclude } from './learn.js';
 import { blobReader } from './wav.js';
 
 const explain = (e) => (e?.name === 'NotReadableError' || e?.name === 'NotFoundError'
@@ -44,7 +45,13 @@ self.onmessage = async ({ data }) => {
     return;
   }
   try {
+    if (data.learn) {
+      const { file, five, bin, mode51 } = data.learn;
+      self.postMessage({ seen: await observe(blobReader(file), { five: five && blobReader(five), bin: bin && blobReader(bin), mode51 }, onProgress) });
+      return;
+    }
+    if (data.conclude) { self.postMessage({ profile: conclude(data.conclude) }); return; }
     self.postMessage(data.export ? { done: await render(data.export) }
-      : { result: await analyze(blobReader(data.file), { mode51: data.mode51, onProgress }) });
+      : { result: await analyze(blobReader(data.file), { mode51: data.mode51, profile: data.profile, onProgress }) });
   } catch (e) { self.postMessage({ error: explain(e) }); }
 };
