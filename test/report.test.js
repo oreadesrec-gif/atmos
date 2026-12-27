@@ -8,7 +8,7 @@ const stereo = (id, name, b) => ({ id, name, result: { m51: null, m714: null, mo
 
 test('clé de titre : suffixes techniques retirés', () => {
   const k = titleKey('03 Été_ADM.wav');
-  for (const n of ['03 Été_Binaural.wav', '03 Été - Dolby Atmos Master.wav', '03_Été_BIN_48k.wav', '03 Été (Headphones).wav']) assert.equal(titleKey(n), k, n);
+  for (const n of ['03 Été_Binaural.wav', '03 Été - Dolby Atmos Master.wav', '03_Été_BIN_48k.wav', '03 Été (Headphones).wav', '03 Été_BIN.wav', '03 Été_ADM_BIN.wav']) assert.equal(titleKey(n), k, n);
   assert.notEqual(titleKey('04 Été.wav'), k);
   assert.equal(titleKey('Robin.wav'), 'robin');
 });

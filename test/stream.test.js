@@ -73,10 +73,12 @@ test("export WAV : relu à l'identique, écrêtage compté, RF64 au-delà de 4 G
   const { info, wav } = await save({ mode: '7.1.4' });
   assert.equal(info.clipped, 0);
   const back = await open(wav); // un WAV 7.1.4 relu et rendu en 7.1.4 doit être inchangé
-  assert.equal(back.scene.layout, '7.1.4');
+  assert.equal(back.scene.layout, '7.1.4'); assert.deepEqual(back.scene.warnings, []);
+  assert.equal(back.scene.sources.map((s) => s.label).join(' '), 'L R C LFE Lrs Rrs Lss Rss Ltf Rtf Ltr Rtr'); // ordre WAVE-EX
   back.configure({ mode: '7.1.4' }); back.seek(0);
   (await collect(back)).out.forEach((c, i) => assert.ok(maxDiff(c, want['7.1.4'][i]) < 2e-7 + 1 / 8388608, `canal ${i}`));
   assert.ok((await save({ mode: 'bin', gain: 50 })).info.clipped > 0);
+  for (const mode of ['5.1', '2.0']) assert.equal((await parseWav(memReader((await save({ mode })).wav))).fmt.mask, mode === '5.1' ? 0x3f : 3);
   const frames = 5e8, h = wavHeader(12, 96000, frames);
   const w = await parseWav({ size: h.length + frames * 36, read: async (o, l) => { const u = new Uint8Array(Math.min(l, 64)); u.set(h.subarray(o, o + l)); return u.subarray(0, l); } });
   assert.equal(w.container, 'RF64'); assert.equal(w.frames, frames);

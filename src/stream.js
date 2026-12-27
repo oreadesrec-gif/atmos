@@ -109,10 +109,13 @@ export class RenderStream {
   }
 }
 
+// Ordre et masque WAVE-EX, comme les re-renders du Dolby Atmos Renderer : en 7.1.4, arrières avant côtés.
+const WAVEX = { 2: [0x3, [0, 1]], 6: [0x3f, [0, 1, 2, 3, 4, 5]], 12: [0x2d63f, [0, 1, 2, 3, 6, 7, 4, 5, 8, 9, 10, 11]] };
+
 // En-tête WAV PCM 24 bits, en RF64 au-delà de 4 Go.
 export function wavHeader(channels, sampleRate, frames) {
-  const data = frames * channels * 3, big = data + 100 > 0xffffffff;
-  const u = new Uint8Array(big ? 80 : 44), v = new DataView(u.buffer);
+  const data = frames * channels * 3, big = data + 200 > 0xffffffff;
+  const u = new Uint8Array(big ? 104 : 68), v = new DataView(u.buffer);
   let p = 0;
   const id = (s) => { for (const c of s) u[p++] = c.charCodeAt(0); };
   const u32 = (x) => { v.setUint32(p, x, true); p += 4; };
@@ -120,7 +123,9 @@ export function wavHeader(channels, sampleRate, frames) {
   const u64 = (x) => { v.setBigUint64(p, BigInt(x), true); p += 8; };
   id(big ? 'RF64' : 'RIFF'); u32(big ? 0xffffffff : u.length - 8 + data + (data & 1)); id('WAVE');
   if (big) { id('ds64'); u32(28); u64(u.length - 8 + data + (data & 1)); u64(data); u64(frames); u32(0); }
-  id('fmt '); u32(16); u16(1); u16(channels); u32(sampleRate); u32(sampleRate * channels * 3); u16(channels * 3); u16(24);
+  id('fmt '); u32(40); u16(0xfffe); u16(channels); u32(sampleRate); u32(sampleRate * channels * 3); u16(channels * 3); u16(24);
+  u16(22); u16(24); u32(WAVEX[channels][0]);
+  for (const b of [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71]) u[p++] = b;
   id('data'); u32(big ? 0xffffffff : data);
   return u;
 }
@@ -136,7 +141,7 @@ export async function exportWav(reader, { gain = 1, ...config }, emit, onProgres
   for (let c; (c = await s.next());) {
     const n = c.out[0].length, u = new Uint8Array(n * C * 3);
     for (let ch = 0; ch < C; ch++) {
-      const d = c.out[ch];
+      const d = c.out[WAVEX[C][1][ch]];
       for (let i = 0, p = ch * 3; i < n; i++, p += C * 3) {
         let q = Math.round(d[i] * gain * 8388608);
         if (q > 8388607) { q = 8388607; clipped++; } else if (q < -8388608) { q = -8388608; clipped++; }

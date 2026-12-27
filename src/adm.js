@@ -37,6 +37,14 @@ const WAV_LAYOUTS = {
   16: ['9.1.6', 'L R C LFE Lss Rss Lrs Rrs Lw Rw Ltf Rtf Ltm Rtm Ltr Rtr'],
 };
 
+// Ordre WAVE-EX : celui des bits du masque de canaux, écrit notamment par le Dolby Atmos Renderer.
+const MASK = ['L', 'R', 'C', 'LFE', 'Lrs', 'Rrs', null, null, null, 'Lss', 'Rss', null, 'Ltf', null, 'Rtf', 'Ltr', null, 'Rtr'];
+function maskLabels(mask, channels) {
+  const out = [];
+  for (let b = 0; b < 32; b++) if ((mask >>> b) & 1) { if (!MASK[b]) return null; out.push(MASK[b]); }
+  return out.length === channels ? out : null;
+}
+
 export function buildScene(wav) {
   const { fmt, frames, chunks } = wav;
   const base = { sampleRate: fmt.sampleRate, frames, warnings: [] };
@@ -47,9 +55,11 @@ export function buildScene(wav) {
 
   const def = WAV_LAYOUTS[fmt.channels];
   if (!def) throw new Error(`WAV de ${fmt.channels} canaux sans métadonnées ADM : disposition inconnue (attendu : ADM BWF, 2.0, 5.1, 7.1, 7.1.2, 7.1.4, 7.1.6 ou 9.1.6).`);
-  const labels = def[1].split(' ');
-  if (fmt.channels === 8)
-    base.warnings.push('7.1 : ordre Dolby supposé (L R C LFE Lss Rss Lrs Rrs).');
+  // En 5.1, les arrières (0x3F) et les côtés (0x60F) désignent les mêmes surrounds.
+  const marked = fmt.channels > 6 ? maskLabels(fmt.mask, fmt.channels) : null;
+  const labels = marked ?? def[1].split(' ');
+  if ([8, 12].includes(fmt.channels) && !marked)
+    base.warnings.push(`${def[0]} sans ordre de canaux déclaré : côtés supposés avant arrières (${def[1]}).`);
   const sources = labels.map((label, i) => bed(i, label));
   return { ...base, kind: 'channels', layout: def[0], sources, meta: null };
 }

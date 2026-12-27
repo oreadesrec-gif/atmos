@@ -23,8 +23,10 @@ Le lecteur propose, pour chaque titre : l'export binaural du Dolby Atmos Rendere
 
 Les moteurs de Dolby et d'Apple ne peuvent pas tourner dans l'appli. Pour les entendre, déposer leur export avec le master, sous le même nom de titre :
 
-- `Titre_Binaural.wav` : re-render BIN du Dolby Atmos Renderer ;
-- `Titre_Apple.wav` : bounce de Logic Pro avec le plug-in Dolby Atmos réglé sur Apple Renderer.
+- `Titre_BIN.wav` : re-render BIN du Dolby Atmos Renderer (Windows ou Mac) ;
+- `Titre_Apple.wav` : bounce de Logic Pro (Mac) avec le plug-in Dolby Atmos réglé sur Apple Renderer.
+
+Sous Windows, le rendu d'Apple s'écoute sur iPhone ou iPad : MP4 « Music » exporté du Renderer, lu dans l'app Fichiers.
 
 ## Ce que valent les chiffres
 
