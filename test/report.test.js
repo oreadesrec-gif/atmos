@@ -41,3 +41,12 @@ test('CSV : séparateur, guillemets, formules neutralisées, erreurs', () => {
   assert.equal(lines.length, 3); assert.ok(lines[1].startsWith(`"'=1+1;""x"".wav";1:00;`)); assert.match(lines[2], /Erreur : illisible$/);
   assert.equal(fmt(-18), '−18,0'); assert.equal(fmt(-Infinity), '−∞'); assert.equal(fmt(-0.04, true), '+0,0');
 });
+
+test('exports Dolby et Apple du même titre tenus séparés ; downmix et estimations écartés', () => {
+  const items = [atmos(1, 'A_ADM.wav', -18, -19), stereo(2, 'A_Binaural.wav', -16), stereo(3, 'A_Apple.wav', -14), stereo(4, 'A_Stereo-LoRo.wav', -12), stereo(5, 'A_Binaural-estime.wav', -19), stereo(6, 'A_2.0.wav', -12), atmos(7, 'B_ADM.wav', -18, -19), stereo(8, 'B Logic Spatial.wav', -15)];
+  const { refs, apple, taken } = pair(items);
+  assert.equal(refs.get(1).id, 2); assert.equal(apple.get(1).id, 3); assert.equal(apple.get(7).id, 8);
+  assert.ok(!refs.has(7)); assert.deepEqual([...taken].sort(), [2, 3, 8]);
+  assert.equal(calibration([items[0], items[6]], refs).offset, 3);
+  assert.match(table(items, refs, { target: -18, tpMax: -1, offset: 0 })[1].join('|'), /mesuré \(A_Binaural\.wav\)\|-14,0\|-3,0/);
+});

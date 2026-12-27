@@ -105,6 +105,9 @@ export class Voice {
     return this;
   }
 
+  // Source coupée : la trajectoire avance, le son non.
+  skip(t) { this.advance(t - 1); this.route = null; }
+
   gains(b) {
     if (!this.mode) return NONE; // écoute seule : pas de rendu enceintes
     if (this.src.lfe) return Float64Array.of(b.gain);
@@ -144,7 +147,7 @@ export class Voice {
     if (silent) { this.advance(t1 - 1); this.route = null; return; }
 
     this.advance(t0);
-    const before = this.route ?? bin.route(src, this.now(t0).p);
+    const before = bin && (this.route ?? bin.route(src, this.now(t0).p));
     this.fresh = false;
     const ramping = this.r1 > t0;
     if (src.start > t0 || src.end < t1) {
@@ -161,6 +164,7 @@ export class Voice {
       if (speakers) this.mix(x, a - t0, b - t0, a, speakers, lfe51, lfe714);
       a = b;
     }
+    if (!bin) return;
     const after = ramping || this.fresh ? bin.route(src, this.now(t1).p) : before;
     bin.add(x, before, after);
     this.route = after;
@@ -172,6 +176,7 @@ export class Voice {
     const outs = this.src.lfe ? [lfe51] : speakers;
     for (let c = 0; c < outs.length; c++) {
       const o = outs[c];
+      if (!o) continue;
       if (!moving) {
         const g = g1[c];
         if (g) for (let k = s; k < e; k++) o[k] += x[k] * g;
@@ -183,6 +188,6 @@ export class Voice {
         for (let k = s; k < e; k++, g += d) o[k] += x[k] * g;
       }
     }
-    if (this.src.lfe) for (let k = s, l = lfe51; k < e; k++) lfe714[k] = l[k];
+    if (this.src.lfe && lfe714) for (let k = s, l = lfe51; k < e; k++) lfe714[k] = l[k];
   }
 }

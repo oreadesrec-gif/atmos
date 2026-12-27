@@ -15,9 +15,16 @@ Ouvrir **`dist/atmos-loudness.html`** dans Chrome, Edge, Firefox ou Safari, puis
 
 Les `.atmos` (DAMF) ne sont pas lus : les exporter en ADM BWF depuis le Renderer.
 
-Le bouton de lecture de chaque titre fait entendre le binaural mesuré (export du Renderer s'il est associé, sinon l'estimation) ; cliquer sur la courbe déplace la lecture.
-
 En ligne de commande : `node cli.mjs *.wav` (ajouter `--json` pour les données complètes).
+
+## Écoute et moniteur
+
+Le lecteur propose, pour chaque titre : l'export binaural du Dolby Atmos Renderer, celui d'Apple (Logic Pro), l'estimation binaurale, le stéréo Lo/Ro, le 5.1 et le 7.1.4 (si la sortie audio a assez de canaux). On passe de l'un à l'autre sans coupure, à loudness égale si on le souhaite. Le moniteur montre la position des objets et les niveaux de sortie, avec solo, coupures et export WAV du rendu.
+
+Les moteurs de Dolby et d'Apple ne peuvent pas tourner dans l'appli. Pour les entendre, déposer leur export avec le master, sous le même nom de titre :
+
+- `Titre_Binaural.wav` : re-render BIN du Dolby Atmos Renderer ;
+- `Titre_Apple.wav` : bounce de Logic Pro avec le plug-in Dolby Atmos réglé sur Apple Renderer.
 
 ## Ce que valent les chiffres
 
@@ -45,4 +52,4 @@ npm test
 npm run build   # régénère dist/atmos-loudness.html
 ```
 
-`src/adm.js` lit l'ADM, `src/panner.js` place les objets, `src/binaural.js` convolue, `src/loudness.js` mesure, `src/analyze.js` enchaîne le tout, `src/stream.js` et `src/player.js` servent à l'écoute. Licences tierces : voir `NOTICE`.
+`src/adm.js` lit l'ADM, `src/panner.js` place les objets, `src/binaural.js` convolue, `src/loudness.js` mesure, `src/analyze.js` enchaîne le tout, `src/stream.js`, `src/player.js` et `src/monitor.js` servent à l'écoute et à l'export. Licences tierces : voir `NOTICE`.

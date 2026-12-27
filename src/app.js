@@ -1,5 +1,7 @@
 import { sliding, toLufs } from './loudness.js';
 import { Player } from './player.js';
+import { FORMATS } from './formats.js';
+import { drawRoom, drawMeters } from './monitor.js';
 import { fmt, clock, verdict, pair, binauralOf, calibration, album, table, toCsv, toTsv, MODES } from './report.js';
 
 const $ = (id) => document.getElementById(id);
@@ -22,7 +24,7 @@ const CHECK = 'M3 8.5l3.2 3.2L13 5', CROSS = 'M4 4l8 8M12 4l-8 8', DOWN = 'M3 6l
 
 // --- État -----------------------------------------------------------------
 const DEFAULTS = { target: -18, tpMax: -1, mode51: 'auto', offset: 0 };
-const settings = { ...DEFAULTS };
+const settings = { ...DEFAULTS, match: false, monitor: false };
 try { Object.assign(settings, JSON.parse(localStorage.getItem('atmos-loudness') ?? '{}')); } catch { /* stockage indisponible */ }
 const items = [];
 let nextId = 1;
@@ -172,8 +174,10 @@ function details(it, list, b, refs, taken) {
     ...list.map((x) => el('span', { className: 'key ln', style: `--c:var(--${x.k})` }, x.est ? 'Binaural estimé' : x.n)),
     el('span', { className: 'key dash' }, `Cible ${fmt(settings.target)}`));
 
+  const ap = pair(items).apple.get(it.id);
+  const rowsOf = ap ? [...list, { n: 'Binaural Apple', m: ap.result.binaural }] : list;
   const measure = el('table', {}, el('thead', {}, el('tr', {}, ...['Mesure', 'Intégrée', 'LRA', 'Court terme max', 'Momentanée max', 'True peak', 'Canal et instant'].map((t) => el('th', { scope: 'col' }, t)))),
-    el('tbody', {}, ...list.map((x) => el('tr', {}, el('th', { scope: 'row' }, x.est ? 'Binaural estimé' : x.n), ...[fmt(x.m.integrated), fmt(x.m.lra), fmt(x.m.maxS), fmt(x.m.maxM), fmt(x.m.truePeak),
+    el('tbody', {}, ...rowsOf.map((x) => el('tr', {}, el('th', { scope: 'row' }, x.est ? 'Binaural estimé' : x.n), ...[fmt(x.m.integrated), fmt(x.m.lra), fmt(x.m.maxS), fmt(x.m.maxM), fmt(x.m.truePeak),
       Number.isFinite(x.m.truePeak) ? `${x.m.truePeakChannel} à ${clock(x.m.truePeakAt)}` : '–'].map((t) => el('td', {}, t))))));
   const tpSrc = list[0], peaks = el('table', {}, el('thead', {}, el('tr', {}, ...tpSrc.m.peaks.map((p) => el('th', { scope: 'col' }, p.name)))), el('tbody', {}, el('tr', {}, ...tpSrc.m.peaks.map((p) => el('td', {}, fmt(p.db))))));
 
@@ -192,7 +196,7 @@ function details(it, list, b, refs, taken) {
   if (r.m51) {
     const mine = refs.get(it.id);
     const free = items.filter((i) => i.result && !i.result.m51 && (i === mine || !taken.has(i.id)));
-    const sel = el('select', { id: `r${it.id}`, onchange: (e) => { it.ref = e.target.value === 'none' ? 'none' : +e.target.value; render(); if (player.item === it) start(it, player.position, player.playing); } },
+    const sel = el('select', { id: `r${it.id}`, onchange: (e) => { it.ref = e.target.value === 'none' ? 'none' : +e.target.value; it.listen = null; render(); if (player.item === it) retune(); } },
       el('option', { value: 'none' }, 'Estimation'), ...free.map((i) => el('option', { value: i.id }, i.name)));
     sel.value = mine ? mine.id : 'none';
     dl.append(el('dt', {}, el('label', { htmlFor: `r${it.id}` }, 'Source binaurale')), el('dd', {}, free.length ? sel : 'Estimation. Déposez l’export binaural du Renderer pour la vraie valeur.'));
@@ -274,47 +278,139 @@ function plot(it, list, b, duration) {
   return s;
 }
 
-// --- Écoute ----------------------------------------------------------------
+// --- Écoute et moniteur ----------------------------------------------------
 const player = new Player(WORKER_URL, () => syncPlayer(), (m) => say(`Écoute impossible : ${m}`));
-const level = (it) => 10 ** (binauralOf(it, pair(items).refs, settings.offset).shift / 20);
+const engineOf = (name) => (/apple|logic|spatial/i.test(name) ? 'Apple' : 'Dolby');
+
+// Tout ce qui peut s'écouter pour un titre : exports réels, estimation, enceintes.
+function versions(it) {
+  const { refs, apple } = pair(items), r = it.result;
+  const file = (x, engine) => ({ key: `f${x.id}`, id: x.id, file: x.file, r: x.result, mode: 'bin', label: `Binaural ${engine}, export réel`, lufs: x.result.binaural.integrated, shift: 0, real: x.name });
+  if (!r.m51) return [{ key: 'bin', id: it.id, file: it.file, r, mode: 'bin', label: 'Fichier tel quel', lufs: r.binaural.integrated, shift: 0, real: it.name }];
+  const own = (mode, label, extra = {}) => ({ key: mode, id: it.id, file: it.file, r, mode, label, shift: 0, ...extra });
+  const ref = refs.get(it.id), ap = apple.get(it.id);
+  return [ref && file(ref, engineOf(ref.name)), ap && file(ap, 'Apple'),
+    own('bin', 'Binaural estimé', { lufs: r.binaural.integrated + settings.offset, shift: settings.offset }),
+    own('2.0', 'Stéréo Lo/Ro'), own('5.1', 'Enceintes 5.1'), r.m714 && own('7.1.4', 'Enceintes 7.1.4')].filter(Boolean);
+}
+const chosen = (it, list = versions(it)) => list.find((v) => v.key === it.listen) ?? list[0];
+const audible = (it, i) => (it.solo?.size ? it.solo.has(i) : !it.mute?.has(i));
+const mutedOf = (it) => it.result.sources.map((_, i) => !audible(it, i));
+
+function spec(it) {
+  const list = versions(it), v = chosen(it, list);
+  let gain = v.shift;
+  if (settings.match && v.lufs != null) { // ramené à la version binaurale la moins forte
+    const all = list.map((x) => x.lufs).filter(Number.isFinite);
+    if (all.length > 1 && Number.isFinite(v.lufs)) gain += Math.min(...all) - v.lufs;
+  }
+  return { id: v.id, file: v.file, mode: v.mode, mode51: settings.mode51, muted: v.real ? [] : mutedOf(it), gain: 10 ** (gain / 20),
+    channels: FORMATS[v.mode].length, sampleRate: v.r.sampleRate, duration: v.r.duration };
+}
 
 function start(it, at = 0, play = true) {
-  const src = pair(items).refs.get(it.id) ?? it, r = src.result;
-  try {
-    player.load(it, src.file, { sampleRate: r.sampleRate, duration: r.duration, at: Math.min(at, r.duration), gain: level(it), play });
-    player.source = src !== it ? `Export binaural : ${src.name}` : r.binaural.simulated ? 'Binaural estimé, au casque' : 'Fichier stéréo ou binaural';
-  } catch (e) { player.close(); say(`Écoute impossible : ${e.message}`); }
+  const s = spec(it);
+  try { player.load(it, s, Math.min(at, s.duration), play); } catch (e) { say(`Écoute impossible : ${e.message}`); }
   syncPlayer();
 }
 function listen(it) { if (player.item === it) player.toggle(); else start(it); }
+function retune() { // un réglage d'écoute a changé
+  const it = player.item;
+  if (!it) return;
+  try { player.change(spec(it)); } catch (e) { say(`Écoute impossible : ${e.message}`); }
+  syncPlayer();
+}
 
 function syncPlayer() {
   const { item, playing } = player;
   $('player').hidden = !item;
-  document.body.classList.toggle('listening', !!item);
   for (const b of document.querySelectorAll('[data-play]')) {
     const on = playing && +b.dataset.play === item?.id;
     b.replaceChildren(icon(on ? PAUSE : PLAY));
-    b.setAttribute('aria-label', `${on ? 'Mettre en pause' : 'Écouter le binaural de'} ${items.find((i) => i.id === +b.dataset.play)?.name ?? ''}`);
+    b.setAttribute('aria-label', `${on ? 'Mettre en pause' : 'Écouter'} ${items.find((i) => i.id === +b.dataset.play)?.name ?? ''}`);
   }
   if (!item) { document.querySelectorAll('.plot').forEach((s) => s.draw()); return; }
-  if (item.result) player.setGain(level(item));
   $('pp').replaceChildren(icon(playing ? PAUSE : PLAY));
   $('pp').setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
   $('ptitle').textContent = item.name;
-  $('psource').textContent = player.source ?? '';
   $('pseek').max = player.duration;
+  if (!item.result) { tick(); return; } // nouvelle analyse en cours
+  const list = versions(item), v = chosen(item, list), max = player.maxChannels;
+  $('pmode').replaceChildren(...list.map((x) => {
+    const n = FORMATS[x.mode].length, no = n > max;
+    return el('option', { value: x.key, disabled: no }, no ? `${x.label} (sortie ${n} canaux requise)` : x.label);
+  }));
+  $('pmode').value = v.key;
+  $('matchbox').hidden = list.filter((x) => x.lufs != null).length < 2;
+  $('match').checked = !!settings.match;
+  player.setGain(spec(item).gain);
+  syncMonitor(item, v);
   tick();
 }
-let frame = 0;
+
+function syncMonitor(it, v) {
+  const open = !!settings.monitor;
+  $('monitor').hidden = !open;
+  $('pmon').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  const src = it.result.sources, live = !v.real;
+  $('rooms').hidden = $('mixer').hidden = !live;
+  $('fixed').hidden = live;
+  $('fixed').textContent = `${v.real} : ce rendu est déjà fait par son moteur. Pour isoler ou couper des sources, écoutez « Binaural estimé ».`;
+  if (!live) return;
+  const some = src.some((_, i) => !audible(it, i));
+  const group = (kind) => src.map((s, i) => i).filter((i) => src[i].kind === kind);
+  for (const [id, kind] of [['mbed', 'bed'], ['mobj', 'object']]) {
+    const g = group(kind), off = g.length > 0 && g.every((i) => it.mute?.has(i));
+    $(id).disabled = !g.length;
+    $(id).setAttribute('aria-pressed', String(off));
+  }
+  $('mall').disabled = !some;
+  const key = `${it.id}/${src.length}`;
+  if ($('srcs').dataset.key !== key) {
+    $('srcs').dataset.key = key;
+    $('srcs').replaceChildren(...src.map((s, i) => el('li', {},
+      el('span', { className: `dot ${s.kind}` }), el('span', { className: 'nm' }, s.kind === 'bed' ? `Bed ${s.label}` : s.name), el('small', {}, `${s.track + 1}${s.binaural && !s.lfe ? ` · ${s.binaural}` : ''}`),
+      el('button', { type: 'button', className: 'ms', 'aria-label': `Couper ${s.name}`, onclick: () => flip('mute', i) }, 'M'),
+      el('button', { type: 'button', className: 'ms', 'aria-label': `Isoler ${s.name}`, onclick: () => flip('solo', i) }, 'S'))));
+  }
+  [...$('srcs').children].forEach((li, i) => {
+    li.classList.toggle('off', !audible(it, i));
+    const [m, s] = li.querySelectorAll('button');
+    m.setAttribute('aria-pressed', String(!!it.mute?.has(i)));
+    s.setAttribute('aria-pressed', String(!!it.solo?.has(i)));
+  });
+}
+function flip(kind, i) {
+  const it = player.item, set = (it[kind] ??= new Set());
+  if (!set.delete(i)) set.add(i);
+  retune();
+}
+function flipGroup(kind) {
+  const it = player.item, g = it.result.sources.map((s, i) => (s.kind === kind ? i : -1)).filter((i) => i >= 0);
+  const set = (it.mute ??= new Set()), off = g.every((i) => set.has(i));
+  for (const i of g) if (off) set.delete(i); else set.add(i);
+  retune();
+}
+
+let frame = 0, hits = [];
 function tick() {
   cancelAnimationFrame(frame);
-  if (!player.item) return;
+  const it = player.item;
+  if (!it) return;
   const t = player.position;
   $('ptime').textContent = `${clock(t)} / ${clock(player.duration)}`;
   if (!scrubbing) $('pseek').value = t;
   $('pseek').setAttribute('aria-valuetext', clock(t));
-  document.querySelector(`[data-plot="${player.item.id}"]`)?.playhead?.(t);
+  document.querySelector(`[data-plot="${it.id}"]`)?.playhead?.(t);
+  if (settings.monitor && it.result) {
+    const view = player.view, f = FORMATS[player.spec.mode];
+    drawMeters($('meters'), f, view, player.spec.gain);
+    if (!$('rooms').hidden) {
+      hits = drawRoom($('top'), 1, it.result.sources, view, (i) => audible(it, i));
+      drawRoom($('front'), 2, it.result.sources, view, (i) => audible(it, i));
+    }
+  }
   if (player.playing) frame = requestAnimationFrame(tick);
 }
 let scrubbing = false;
@@ -323,6 +419,46 @@ $('pclose').append(icon(CROSS));
 $('pclose').onclick = () => player.close();
 $('pseek').oninput = () => { scrubbing = true; };
 $('pseek').onchange = (e) => { scrubbing = false; player.seek(+e.target.value); };
+$('pmode').onchange = (e) => { player.item.listen = e.target.value; retune(); };
+$('match').onchange = (e) => { settings.match = e.target.checked; save(); };
+$('pmon').onclick = () => { settings.monitor = !settings.monitor; save(); };
+$('mbed').onclick = () => flipGroup('bed');
+$('mobj').onclick = () => flipGroup('object');
+$('mall').onclick = () => { player.item.mute = player.item.solo = null; retune(); };
+$('top').onclick = (e) => {
+  const b = $('top').getBoundingClientRect(), x = e.clientX - b.left, y = e.clientY - b.top;
+  const h = hits.filter((q) => Math.hypot(q.x - x, q.y - y) < q.r).at(-1);
+  if (h) flip('solo', h.i);
+};
+new ResizeObserver(([e]) => { document.body.style.paddingBottom = e.target.hidden ? '' : `${e.target.offsetHeight + 16}px`; tick(); }).observe($('player'));
+
+// --- Export des rendus -----------------------------------------------------
+const hosted = !!window.claude?.use; // la page en ligne ne peut pas enregistrer de WAV
+$('render').hidden = hosted; $('norender').hidden = !hosted;
+let exporting = null;
+function stopExport(message) { exporting?.terminate(); exporting = null; $('rgo').textContent = 'Exporter en WAV'; $('rinfo').textContent = message; }
+$('rgo').onclick = () => {
+  if (exporting) { stopExport('Export annulé.'); return; }
+  const it = player.item, mode = $('rfmt').value, muted = mutedOf(it), partial = muted.some(Boolean);
+  if (muted.every(Boolean)) { $('rinfo').textContent = 'Toutes les sources sont coupées.'; return; }
+  const name = `${it.name.replace(/\.\w+$/, '')}_${{ bin: 'Binaural-estime', '2.0': 'Stereo-LoRo' }[mode] ?? mode}${partial ? '_partiel' : ''}.wav`;
+  const w = (exporting = new Worker(WORKER_URL));
+  $('rgo').textContent = 'Annuler'; $('rinfo').textContent = 'Rendu en cours…';
+  w.onerror = (e) => stopExport(`Export impossible : ${e.message || 'mémoire insuffisante ?'}`);
+  w.onmessage = ({ data }) => {
+    if (data.progress != null) { $('rinfo').textContent = `Rendu en cours, ${Math.round(data.progress * 100)} %`; return; }
+    if (data.error) { stopExport(`Export impossible : ${data.error}`); return; }
+    const { blob, clipped } = data.done;
+    download(blob, name);
+    stopExport(`${name} enregistré.${clipped ? ` Attention : ${clipped} échantillons écrêtés à 0 dBFS.` : ''}`);
+  };
+  w.postMessage({ export: { file: it.file, mode, mode51: settings.mode51, muted, gain: mode === 'bin' ? 10 ** (settings.offset / 20) : 1 } });
+};
+function download(blob, name) {
+  const a = el('a', { href: URL.createObjectURL(blob), download: name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
 
 // --- Commandes ------------------------------------------------------------
 function save() {
@@ -336,6 +472,7 @@ for (const k of ['target', 'tpMax', 'offset']) {
 }
 $('mode51').onchange = (e) => {
   settings.mode51 = e.target.value;
+  player.close();
   for (const i of items) if (i.status === 'running' || i.result?.m51) {
     if (i.worker) { i.worker.terminate(); i.worker = null; running--; }
     i.status = 'queued'; i.result = null;
@@ -359,9 +496,7 @@ if (window.claude?.use) {
 $('csv').onclick = async () => {
   const filename = `loudness-atmos-${stamp()}.csv`, data = toCsv(rows());
   if (downloads) { try { await downloads.save({ filename, data }); } catch { say('Export annulé.'); } return; }
-  const a = el('a', { href: URL.createObjectURL(new Blob([data], { type: 'text/csv' })), download: filename });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  download(new Blob([data], { type: 'text/csv' }), filename);
 };
 
 async function walk(entry, out) {
