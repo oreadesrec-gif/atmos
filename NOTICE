@@ -1,0 +1,15 @@
+Loudness Atmos
+
+HRIR (src/hrtf-data.js, intégrées à dist/atmos-loudness.html)
+  Base SADIE II, sujet D1 (Neumann KU100). Copyright 2018, University of York.
+  Licence Apache 2.0 : licenses/SADIE-II-Apache-2.0.txt
+  Données modifiées : sous-ensemble de directions, égalisation champ diffus,
+  recalage des graves, normalisation (voir tools/build-hrtf.py).
+
+Panoramique et étendue d'objet (src/panner.js)
+  Algorithme de la Rec. ITU-R BS.2127, réécrit en suivant l'implémentation de
+  référence EBU ADM Renderer. Copyright (c) 2018-2019 EBU ADM Renderer Authors.
+  Licence BSD 3-Clause Clear : licenses/EBU-ADM-Renderer-BSD-3-Clause-Clear.txt
+
+Dolby et Dolby Atmos sont des marques de Dolby Laboratories. Outil indépendant,
+ni affilié ni approuvé.

@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { titleKey, verdict, pair, binauralOf, calibration, album, table, toCsv, fmt } from '../src/report.js';
+
+const m = (i, tp = -3) => ({ integrated: i, truePeak: tp, maxM: i, maxS: i, lra: 5, peaks: [], hops: new Float64Array(100).fill(10 ** ((i + 0.691) / 10)) });
+const atmos = (id, name, i, b) => ({ id, name, result: { m51: m(i), m714: m(i - 1), mode51: 'standard', duration: 60, binaural: { ...m(b), simulated: true } } });
+const stereo = (id, name, b) => ({ id, name, result: { m51: null, m714: null, mode51: null, duration: 60, binaural: { ...m(b), simulated: false } } });
+
+test('clé de titre : suffixes techniques retirés', () => {
+  const k = titleKey('03 Été_ADM.wav');
+  for (const n of ['03 Été_Binaural.wav', '03 Été - Dolby Atmos Master.wav', '03_Été_BIN_48k.wav', '03 Été (Headphones).wav']) assert.equal(titleKey(n), k, n);
+  assert.notEqual(titleKey('04 Été.wav'), k);
+  assert.equal(titleKey('Robin.wav'), 'robin');
+});
+
+test('verdict au dixième, comme affiché', () => {
+  assert.equal(verdict(m(-17.96), -18, -1).ok, true);
+  assert.equal(verdict(m(-17.94), -18, -1).ok, false);
+  const v = verdict(m(-17, 0.5), -18, -1);
+  assert.equal(v.gain, -1.5); assert.match(v.text, /Trop fort de 1,0 LU · True peak dépassé de 1,5 dB/);
+  assert.equal(verdict(m(-Infinity), -18, -1).ok, false);
+});
+
+test('association, estimation décalée et calibration', () => {
+  const items = [atmos(1, 'A_ADM.wav', -18, -19), stereo(2, 'A_Binaural.wav', -16), atmos(3, 'B_ADM.wav', -20, -21), stereo(4, 'Autre.wav', -10)];
+  const { refs, taken } = pair(items);
+  assert.equal(refs.get(1).id, 2); assert.ok(!refs.has(3)); assert.deepEqual([...taken], [2]);
+  assert.deepEqual(calibration([items[0], items[2]], refs), { offset: 3, count: 1, spread: 0 });
+  assert.equal(binauralOf(items[0], refs, 3).integrated, -16);
+  assert.equal(binauralOf(items[2], refs, 3).integrated, -18);
+  const al = album(items, refs, 3);
+  assert.equal(al.loudest.id, 1); assert.ok(al.estimated); assert.ok(Math.abs(al.m51 + 18.9) < 0.1);
+  items[0].ref = 'none'; assert.ok(!pair(items).refs.has(1));
+  items[2].ref = 4; assert.equal(pair(items).refs.get(3).id, 4);
+});
+
+test('CSV : séparateur, guillemets, formules neutralisées, erreurs', () => {
+  const items = [atmos(1, '=1+1;"x".wav', -18, -19), { id: 2, name: 'z.wav', error: 'illisible' }];
+  const csv = toCsv(table(items, pair(items).refs, { target: -18, tpMax: -1, offset: 0 }));
+  const lines = csv.split('\r\n');
+  assert.equal(lines.length, 3); assert.ok(lines[1].startsWith(`"'=1+1;""x"".wav";1:00;`)); assert.match(lines[2], /Erreur : illisible$/);
+  assert.equal(fmt(-18), '−18,0'); assert.equal(fmt(-Infinity), '−∞'); assert.equal(fmt(-0.04, true), '+0,0');
+});

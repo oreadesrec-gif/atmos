@@ -1,0 +1,116 @@
+// Règles de présentation : conformité, association binaurale, export. Sans DOM.
+import { integrated } from './loudness.js';
+
+const r1 = (v) => Math.round(v * 10) / 10;
+export const fmt = (v, sign = false) => {
+  if (v == null) return '–';
+  if (!Number.isFinite(v)) return '−∞';
+  const s = Math.abs(r1(v)).toFixed(1).replace('.', ',');
+  return (r1(v) < 0 ? '−' : sign ? '+' : '') + s;
+};
+export const clock = (s) => {
+  const t = Math.floor(s);
+  const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60;
+  return `${h ? `${h}:${String(m).padStart(2, '0')}` : m}:${String(t % 60).padStart(2, '0')}`;
+};
+
+// Comparaison à 0,1 dB près, comme l'affichage du Dolby Atmos Renderer.
+export function verdict(m, target, tpMax) {
+  if (!m) return null;
+  if (!Number.isFinite(m.integrated)) return { ok: false, text: 'Aucun signal mesurable' };
+  const over = r1(m.integrated) - target, tp = r1(m.truePeak) - tpMax;
+  const issues = [];
+  if (over > 0.001) issues.push(`Trop fort de ${fmt(over)} LU`);
+  if (tp > 0.001) issues.push(`True peak dépassé de ${fmt(tp)} dB`);
+  if (issues.length) return { ok: false, text: issues.join(' · '), gain: -r1(Math.max(over, tp)) };
+  return { ok: true, text: over < -0.001 ? `Conforme, ${fmt(-over)} LU sous la cible` : 'Conforme, pile à la cible', gain: 0 };
+}
+
+const TAGS = /(^|[\s_.\-()[\]]+)(dolby|atmos|adm|bwf|bw64|master|binaural|binaurale?|bin|headphones?|casque|hp|re-?render(er|ed)?|2\.?0|stereo|48k?|96k?|24b(it)?)(?=$|[\s_.\-()[\]]+)/gi;
+export function titleKey(name) {
+  let s = name.replace(/\.(wav|bwf|adm)$/i, '');
+  for (let p = ''; p !== s;) { p = s; s = s.replace(TAGS, ' '); }
+  return s.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Associe chaque export stéréo/binaural au titre Atmos de même nom.
+export function pair(items) {
+  const done = items.filter((i) => i.result);
+  const atmos = done.filter((i) => i.result.m51), stereo = done.filter((i) => !i.result.m51);
+  const refs = new Map(), taken = new Set();
+  for (const a of atmos) if (a.ref && a.ref !== 'none') {
+    const s = stereo.find((x) => x.id === a.ref);
+    if (s) { refs.set(a.id, s); taken.add(s.id); }
+  }
+  for (const a of atmos) if (!a.ref) {
+    const k = titleKey(a.name);
+    const c = stereo.filter((x) => !taken.has(x.id) && titleKey(x.name) === k);
+    if (k && c.length === 1) { refs.set(a.id, c[0]); taken.add(c[0].id); }
+  }
+  return { refs, taken };
+}
+
+export function binauralOf(item, refs, offset) {
+  const ref = refs.get(item.id);
+  if (ref) return { ...ref.result.binaural, source: 'measured', from: ref.name, shift: 0 };
+  const b = item.result.binaural;
+  if (!b.simulated) return { ...b, source: 'measured', from: null, shift: 0 };
+  const m = { ...b, source: 'estimated', shift: offset };
+  for (const k of ['integrated', 'maxM', 'maxS', 'truePeak']) m[k] += offset;
+  m.peaks = b.peaks.map((p) => ({ ...p, db: p.db + offset }));
+  return m;
+}
+
+// Écart médian entre les binauraux réels et l'estimation : décalage à appliquer.
+export function calibration(items, refs) {
+  const d = [];
+  for (const i of items) {
+    const ref = refs.get(i.id);
+    if (!ref) continue;
+    const v = ref.result.binaural.integrated - i.result.binaural.integrated;
+    if (Number.isFinite(v)) d.push(v);
+  }
+  if (!d.length) return null;
+  d.sort((a, b) => a - b);
+  const m = d.length >> 1;
+  return { offset: r1(d.length % 2 ? d[m] : (d[m - 1] + d[m]) / 2), count: d.length, spread: r1(d[d.length - 1] - d[0]) };
+}
+
+export function album(items, refs, offset) {
+  const a = items.filter((i) => i.result?.m51);
+  if (!a.length) return null;
+  const bin = a.map((i) => binauralOf(i, refs, offset));
+  const pool = (list) => integrated(list);
+  const loudest = a.reduce((x, y) => (y.result.m51.integrated > x.result.m51.integrated ? y : x));
+  return {
+    m51: pool(a.map((i) => i.result.m51.hops)),
+    binaural: pool(bin.map((b) => b.hops.map((e) => e * 10 ** (b.shift / 10)))),
+    estimated: bin.some((b) => b.source === 'estimated'), loudest,
+    truePeak: Math.max(...a.map((i) => i.result.m51.truePeak)), count: a.length,
+  };
+}
+
+export const MODES = { standard: 'Standard (Lo/Ro)', direct: 'Direct render', balance: 'Direct render avec room balance', plii: 'Dolby Pro Logic IIx' };
+
+export function table(items, refs, { target, tpMax, offset }) {
+  const rows = [['Fichier', 'Durée', 'Downmix 5.1', '5.1 intégrée (LKFS)', '5.1 true peak (dBTP)', '5.1 LRA (LU)', '5.1 court terme max', '5.1 momentanée max',
+    '7.1.4 intégrée (LKFS)', '7.1.4 true peak (dBTP)', 'Binaural intégrée (LKFS)', 'Binaural true peak (dBTP)', 'Binaural LRA (LU)', 'Origine binaural', `Verdict (cible ${fmt(target)} LKFS, ${fmt(tpMax)} dBTP)`]];
+  const n = (v) => (v == null ? '' : Number.isFinite(v) ? v.toFixed(1).replace('.', ',') : '-inf');
+  const { taken } = pair(items);
+  for (const i of items) {
+    if (i.error) { rows.push([i.name, ...Array(13).fill(''), `Erreur : ${i.error}`]); continue; }
+    if (!i.result || taken.has(i.id)) continue;
+    const { m51, m714, mode51, duration } = i.result, b = binauralOf(i, refs, offset);
+    rows.push([i.name, clock(duration), mode51 ? MODES[mode51] : '', n(m51?.integrated), n(m51?.truePeak), n(m51?.lra), n(m51?.maxS), n(m51?.maxM),
+      n(m714?.integrated), n(m714?.truePeak), n(b.integrated), n(b.truePeak), n(b.lra),
+      b.source === 'measured' ? (b.from ? `mesuré (${b.from})` : 'mesuré') : `estimé${offset ? ` (calibré ${fmt(offset, true)} dB)` : ''}`, verdict(m51, target, tpMax)?.text ?? '']);
+  }
+  return rows;
+}
+// Séparateur « ; » et virgule décimale : s'ouvre tel quel dans Excel en français.
+// Un nom commençant par = + - @ est neutralisé pour ne pas devenir une formule.
+export const toCsv = (rows) => '\ufeff' + rows.map((r) => r.map((c, k) => {
+  const s = k === 0 && /^[=+\-@]/.test(c) ? `'${c}` : String(c);
+  return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}).join(';')).join('\r\n');
+export const toTsv = (rows) => rows.map((r) => r.map((c) => String(c).replace(/[\t\n]/g, ' ')).join('\t')).join('\n');

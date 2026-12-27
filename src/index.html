@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Loudness Atmos</title>
+<meta name="claude:search" content="Analyseur de loudness pour titres mixés en Dolby Atmos. On dépose plusieurs masters ADM BWF ou WAV multicanaux ; la page mesure LKFS, true peak et LRA en 5.1, 7.1.4 et binaural, compare chaque titre à la cible et exporte le tableau. Loudness meter, LUFS, mastering, batch.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>/*__CSS__*/</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <h1>Loudness Atmos</h1>
+    <p>Mesure 5.1, 7.1.4 et binaural de plusieurs titres. Les fichiers sont lus sur votre ordinateur et n’en sortent pas.</p>
+  </div>
+</header>
+<main class="wrap">
+  <section id="drop" aria-label="Ajout de fichiers">
+    <div>
+      <strong>Déposez vos masters ou un dossier</strong>
+      <span>ADM BWF Dolby Atmos, WAV 5.1 à 9.1.6, ou exports binauraux stéréo</span>
+    </div>
+    <button id="pick" class="main" type="button">Choisir des fichiers</button>
+    <input id="files" type="file" accept=".wav,.bwf,.adm,.bw64,audio/wav" multiple hidden>
+  </section>
+
+  <form id="settings" autocomplete="off">
+    <label for="target">Cible intégrée <span><input id="target" type="number" step="0.1" min="-40" max="0"> LKFS</span></label>
+    <label for="tpMax">True peak max <span><input id="tpMax" type="number" step="0.1" min="-20" max="3"> dBTP</span></label>
+    <label for="mode51">Downmix 5.1 <span><select id="mode51">
+      <option value="auto">Celui du fichier</option><option value="standard">Standard (Lo/Ro)</option><option value="direct">Direct render</option>
+      <option value="balance">Direct + room balance</option><option value="plii">Pro Logic IIx</option></select></span></label>
+    <label for="offset">Calibration binaurale <span><input id="offset" type="number" step="0.1" min="-20" max="20"> dB</span></label>
+  </form>
+  <p id="calib" hidden></p>
+
+  <section id="album" hidden aria-label="Résumé de l’ensemble"></section>
+
+  <section id="results" hidden aria-label="Titres">
+    <div class="bar">
+      <h2>Titres</h2>
+      <p id="legend"></p>
+      <div class="acts">
+        <button id="copy" type="button">Copier le tableau</button>
+        <button id="csv" type="button">Exporter en CSV</button>
+        <button id="clear" type="button">Tout retirer</button>
+      </div>
+    </div>
+    <div id="list"></div>
+  </section>
+  <p id="live" role="status" aria-live="polite"></p>
+
+  <details id="method">
+    <summary>Comment les chiffres sont obtenus</summary>
+    <div>
+      <p><b>5.1.</b> C’est la mesure de référence des livraisons Atmos : beds et objets sont rendus en 5.1, puis mesurés selon ITU-R BS.1770-4 (LFE exclu de la loudness, inclus dans le true peak). Le downmix et les trims manuels inscrits dans le fichier sont appliqués. Dolby ne publie pas les valeurs de ses trims « automatiques » ; ils comptent pour 0 dB ici, et l’écart avec le Renderer peut venir de là quand le mix charge beaucoup les plafonds.</p>
+      <p><b>7.1.4.</b> Même mesure sur un rendu 7.1.4, avec les pondérations BS.1770 pour les configurations immersives. À titre indicatif : aucune plateforme ne fixe de limite dessus.</p>
+      <p><b>Binaural.</b> Un export binaural du Dolby Atmos Renderer déposé avec le master est mesuré tel quel : c’est la valeur à retenir. Sans lui, le chiffre est une estimation, faite avec les HRTF d’une tête Neumann KU100. Le moteur de Dolby est fermé : les réglages Near, Mid et Far sont lus mais rendus de la même façon, Off est respecté. Déposez un ou deux exports réels pour calibrer l’estimation sur vos mixes.</p>
+      <p>HRTF : SADIE II, University of York, licence Apache 2.0. Outil indépendant, sans lien avec Dolby Laboratories.</p>
+    </div>
+  </details>
+</main>
+<div id="tip" hidden></div>
+<script>/*__JS__*/</script>
+</body>
+</html>
