@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Loudness Atmos</title>
-<meta name="claude:search" content="Analyseur de loudness pour titres mixés en Dolby Atmos. On dépose plusieurs masters ADM BWF ou WAV multicanaux ; la page mesure LKFS, true peak et LRA en 5.1, 7.1.4 et binaural, compare chaque titre à la cible et exporte le tableau. Loudness meter, LUFS, mastering, batch.">
+<meta name="claude:search" content="Analyseur de loudness pour titres mixés en Dolby Atmos. On dépose plusieurs masters ADM BWF ou WAV multicanaux ; la page mesure LKFS, true peak et LRA en 5.1, 7.1.4 et binaural, compare chaque titre à la cible, fait écouter le rendu binaural au casque et exporte le tableau. Loudness meter, LUFS, mastering, batch.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>/*__CSS__*/</style>
 </head>
@@ -56,10 +56,20 @@
       <p><b>5.1.</b> C’est la mesure de référence des livraisons Atmos : beds et objets sont rendus en 5.1, puis mesurés selon ITU-R BS.1770-4 (LFE exclu de la loudness, inclus dans le true peak). Le downmix et les trims manuels inscrits dans le fichier sont appliqués. Dolby ne publie pas les valeurs de ses trims « automatiques » ; ils comptent pour 0 dB ici, et l’écart avec le Renderer peut venir de là quand le mix charge beaucoup les plafonds.</p>
       <p><b>7.1.4.</b> Même mesure sur un rendu 7.1.4, avec les pondérations BS.1770 pour les configurations immersives. À titre indicatif : aucune plateforme ne fixe de limite dessus.</p>
       <p><b>Binaural.</b> Un export binaural du Dolby Atmos Renderer déposé avec le master est mesuré tel quel : c’est la valeur à retenir. Sans lui, le chiffre est une estimation, faite avec les HRTF d’une tête Neumann KU100. Le moteur de Dolby est fermé : les réglages Near, Mid et Far sont lus mais rendus de la même façon, Off est respecté. Déposez un ou deux exports réels pour calibrer l’estimation sur vos mixes.</p>
+      <p><b>Écoute.</b> Le bouton de lecture fait entendre, au casque, le signal mesuré en binaural : l’export du Renderer s’il est associé au titre, sinon l’estimation, avec sa calibration. Changer de source binaurale pendant la lecture garde la position, pour comparer les deux. L’estimation ne remplace pas le rendu de Dolby ou d’Apple pour valider un mix.</p>
       <p>HRTF : SADIE II, University of York, licence Apache 2.0. Outil indépendant, sans lien avec Dolby Laboratories.</p>
     </div>
   </details>
 </main>
+<section id="player" hidden aria-label="Écoute binaurale">
+  <div class="wrap">
+    <button id="pp" class="main" type="button"></button>
+    <div class="what"><strong id="ptitle"></strong><span id="psource"></span></div>
+    <span id="ptime"></span>
+    <input id="pseek" type="range" min="0" step="0.1" aria-label="Position dans le titre">
+    <button id="pclose" type="button" aria-label="Fermer le lecteur"></button>
+  </div>
+</section>
 <div id="tip" hidden></div>
 <script>/*__JS__*/</script>
 </body>

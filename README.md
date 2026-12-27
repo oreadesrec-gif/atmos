@@ -15,6 +15,8 @@ Ouvrir **`dist/atmos-loudness.html`** dans Chrome, Edge, Firefox ou Safari, puis
 
 Les `.atmos` (DAMF) ne sont pas lus : les exporter en ADM BWF depuis le Renderer.
 
+Le bouton de lecture de chaque titre fait entendre le binaural mesuré (export du Renderer s'il est associé, sinon l'estimation) ; cliquer sur la courbe déplace la lecture.
+
 En ligne de commande : `node cli.mjs *.wav` (ajouter `--json` pour les données complètes).
 
 ## Ce que valent les chiffres
@@ -43,4 +45,4 @@ npm test
 npm run build   # régénère dist/atmos-loudness.html
 ```
 
-`src/adm.js` lit l'ADM, `src/panner.js` place les objets, `src/binaural.js` convolue, `src/loudness.js` mesure, `src/analyze.js` enchaîne le tout. Licences tierces : voir `NOTICE`.
+`src/adm.js` lit l'ADM, `src/panner.js` place les objets, `src/binaural.js` convolue, `src/loudness.js` mesure, `src/analyze.js` enchaîne le tout, `src/stream.js` et `src/player.js` servent à l'écoute. Licences tierces : voir `NOTICE`.

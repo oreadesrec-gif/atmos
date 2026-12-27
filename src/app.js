@@ -1,4 +1,5 @@
 import { sliding, toLufs } from './loudness.js';
+import { Player } from './player.js';
 import { fmt, clock, verdict, pair, binauralOf, calibration, album, table, toCsv, toTsv, MODES } from './report.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +18,7 @@ function svg(tag, props = {}, text) {
   return n;
 }
 const icon = (d) => { const s = svg('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }); s.append(svg('path', { d, fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' })); return s; };
-const CHECK = 'M3 8.5l3.2 3.2L13 5', CROSS = 'M4 4l8 8M12 4l-8 8', DOWN = 'M3 6l5 5 5-5';
+const CHECK = 'M3 8.5l3.2 3.2L13 5', CROSS = 'M4 4l8 8M12 4l-8 8', DOWN = 'M3 6l5 5 5-5', PLAY = 'M5 3.2v9.6L12.6 8z', PAUSE = 'M5.5 3.5v9M10.5 3.5v9';
 
 // --- État -----------------------------------------------------------------
 const DEFAULTS = { target: -18, tpMax: -1, mode51: 'auto', offset: 0 };
@@ -67,6 +68,7 @@ function addFiles(files) {
   render(); pump();
 }
 function remove(it) {
+  if (player.item === it) player.close();
   items.splice(items.indexOf(it), 1);
   if (it.worker) it.stop(); else render();
 }
@@ -109,6 +111,7 @@ function render() {
   const range = [Math.floor(Math.min(target - 4, ...vals) - 1), Math.ceil(Math.max(target + 4, ...vals) + 1)];
   $('list').replaceChildren(...shown.map((i) => card(i, refs, range, taken)));
   document.querySelectorAll('.scale,.plot').forEach((s) => s.draw());
+  syncPlayer();
   if (focus && document.activeElement?.id !== focus) $(focus)?.focus({ preventScroll: true });
 }
 
@@ -139,7 +142,9 @@ function card(it, refs, range, taken) {
     return el('div', { className: 'num' }, s, el('div', {}, el('b', {}, fmt(x?.m.integrated))), el('small', {}, x ? `${fmt(x.m.truePeak)} dBTP` : 'sans objet'));
   };
   const btn = el('button', { className: 'open', type: 'button', id: `o${it.id}`, 'aria-expanded': String(it.open), 'aria-label': `Détails de ${it.name}` }, icon(DOWN));
-  box.append(el('div', { className: 'row', onclick: toggle }, id, scale(list, target, range), num('m51', '5.1'), num('m714', '7.1.4'), num('bin', 'Binaural'), btn));
+  const play = el('button', { className: 'open play', type: 'button', id: `p${it.id}`, onclick: (e) => { e.stopPropagation(); listen(it); } });
+  play.dataset.play = it.id;
+  box.append(el('div', { className: 'row', onclick: toggle }, id, scale(list, target, range), num('m51', '5.1'), num('m714', '7.1.4'), num('bin', 'Binaural'), play, btn));
   if (it.open) box.append(details(it, list, b, refs, taken));
   return box;
 }
@@ -187,7 +192,7 @@ function details(it, list, b, refs, taken) {
   if (r.m51) {
     const mine = refs.get(it.id);
     const free = items.filter((i) => i.result && !i.result.m51 && (i === mine || !taken.has(i.id)));
-    const sel = el('select', { id: `r${it.id}`, onchange: (e) => { it.ref = e.target.value === 'none' ? 'none' : +e.target.value; render(); } },
+    const sel = el('select', { id: `r${it.id}`, onchange: (e) => { it.ref = e.target.value === 'none' ? 'none' : +e.target.value; render(); if (player.item === it) start(it, player.position, player.playing); } },
       el('option', { value: 'none' }, 'Estimation'), ...free.map((i) => el('option', { value: i.id }, i.name)));
     sel.value = mine ? mine.id : 'none';
     dl.append(el('dt', {}, el('label', { htmlFor: `r${it.id}` }, 'Source binaurale')), el('dd', {}, free.length ? sel : 'Estimation. Déposez l’export binaural du Renderer pour la vraie valeur.'));
@@ -196,7 +201,7 @@ function details(it, list, b, refs, taken) {
   const ref = refs.get(it.id);
   if (ref && Math.abs(ref.result.duration - r.duration) > 1) warns.push(`L’export binaural associé dure ${clock(ref.result.duration)}, le master ${clock(r.duration)} : vérifiez qu’il s’agit du même titre.`);
 
-  return el('div', { className: 'more' }, head, plot(list, b, r.duration),
+  return el('div', { className: 'more' }, head, plot(it, list, b, r.duration),
     el('div', { className: 'cols' },
       el('div', {}, el('div', { className: 'scroll' }, measure), el('div', { className: 'sub', style: 'margin-top:18px' }, el('h3', {}, `True peak par canal, ${tpSrc.n}`), el('span', {}, 'en dBTP')), el('div', { className: 'scroll' }, peaks)),
       el('div', {}, el('h3', {}, 'Fichier'), dl)),
@@ -204,7 +209,7 @@ function details(it, list, b, refs, taken) {
     el('div', { className: 'foot' }, el('button', { type: 'button', id: `d${it.id}`, onclick: () => remove(it) }, 'Retirer ce titre')));
 }
 
-function plot(list, b, duration) {
+function plot(it, list, b, duration) {
   const lines = list.map((x) => ({ ...x, st: sliding(x.m.hops, 30).map((e) => toLufs(e) + (x.k === 'bin' ? b.shift : 0)) }));
   const s = svg('svg', { class: 'plot', role: 'img', 'aria-label': 'Loudness court terme au fil du titre ; les valeurs maximales sont dans le tableau ci-dessous' });
   const { target } = settings;
@@ -236,8 +241,14 @@ function plot(list, b, duration) {
     }
     s.append(svg('line', { x1: l, x2: W - r, y1: Y(target), y2: Y(target), stroke: 'var(--ink)', 'stroke-width': 1.5, 'stroke-dasharray': '6 4' }));
     const hair = svg('line', { y1: top, y2: H - bot, stroke: 'var(--ink)', visibility: 'hidden' });
-    s.append(hair);
+    const head = svg('line', { y1: top, y2: H - bot, stroke: 'var(--bad)', 'stroke-width': 2, visibility: 'hidden' });
+    s.append(head, hair);
     geo = { W, l, r, hair, X };
+    s.playhead = (t) => {
+      const x = X(Math.min(n - 1, t * 10));
+      head.setAttribute('x1', x); head.setAttribute('x2', x); head.setAttribute('visibility', 'visible');
+    };
+    if (player.item === it) s.playhead(player.position);
   };
   s.onpointermove = (e) => {
     if (!geo) return;
@@ -252,9 +263,66 @@ function plot(list, b, duration) {
     tip.style.left = `${e.clientX + 16 + w > innerWidth ? Math.max(4, e.clientX - w - 12) : e.clientX + 16}px`;
     tip.style.top = `${Math.max(4, e.clientY - tip.offsetHeight - 10)}px`;
   };
+  s.dataset.plot = it.id;
+  // Cliquer sur la courbe lance l'écoute à cet endroit.
+  s.onclick = (e) => {
+    if (!geo) return;
+    const t = (Math.max(0, Math.min(1, (e.clientX - s.getBoundingClientRect().left - geo.l) / (geo.W - geo.l - geo.r))) * (n - 1)) / 10;
+    if (player.item === it) { player.playing = true; player.seek(t); } else start(it, t);
+  };
   s.onpointerleave = () => { geo?.hair.setAttribute('visibility', 'hidden'); $('tip').hidden = true; };
   return s;
 }
+
+// --- Écoute ----------------------------------------------------------------
+const player = new Player(WORKER_URL, () => syncPlayer(), (m) => say(`Écoute impossible : ${m}`));
+const level = (it) => 10 ** (binauralOf(it, pair(items).refs, settings.offset).shift / 20);
+
+function start(it, at = 0, play = true) {
+  const src = pair(items).refs.get(it.id) ?? it, r = src.result;
+  try {
+    player.load(it, src.file, { sampleRate: r.sampleRate, duration: r.duration, at: Math.min(at, r.duration), gain: level(it), play });
+    player.source = src !== it ? `Export binaural : ${src.name}` : r.binaural.simulated ? 'Binaural estimé, au casque' : 'Fichier stéréo ou binaural';
+  } catch (e) { player.close(); say(`Écoute impossible : ${e.message}`); }
+  syncPlayer();
+}
+function listen(it) { if (player.item === it) player.toggle(); else start(it); }
+
+function syncPlayer() {
+  const { item, playing } = player;
+  $('player').hidden = !item;
+  document.body.classList.toggle('listening', !!item);
+  for (const b of document.querySelectorAll('[data-play]')) {
+    const on = playing && +b.dataset.play === item?.id;
+    b.replaceChildren(icon(on ? PAUSE : PLAY));
+    b.setAttribute('aria-label', `${on ? 'Mettre en pause' : 'Écouter le binaural de'} ${items.find((i) => i.id === +b.dataset.play)?.name ?? ''}`);
+  }
+  if (!item) { document.querySelectorAll('.plot').forEach((s) => s.draw()); return; }
+  if (item.result) player.setGain(level(item));
+  $('pp').replaceChildren(icon(playing ? PAUSE : PLAY));
+  $('pp').setAttribute('aria-label', playing ? 'Pause' : 'Lecture');
+  $('ptitle').textContent = item.name;
+  $('psource').textContent = player.source ?? '';
+  $('pseek').max = player.duration;
+  tick();
+}
+let frame = 0;
+function tick() {
+  cancelAnimationFrame(frame);
+  if (!player.item) return;
+  const t = player.position;
+  $('ptime').textContent = `${clock(t)} / ${clock(player.duration)}`;
+  if (!scrubbing) $('pseek').value = t;
+  $('pseek').setAttribute('aria-valuetext', clock(t));
+  document.querySelector(`[data-plot="${player.item.id}"]`)?.playhead?.(t);
+  if (player.playing) frame = requestAnimationFrame(tick);
+}
+let scrubbing = false;
+$('pp').onclick = () => player.toggle();
+$('pclose').append(icon(CROSS));
+$('pclose').onclick = () => player.close();
+$('pseek').oninput = () => { scrubbing = true; };
+$('pseek').onchange = (e) => { scrubbing = false; player.seek(+e.target.value); };
 
 // --- Commandes ------------------------------------------------------------
 function save() {
@@ -277,7 +345,7 @@ $('mode51').onchange = (e) => {
 $('settings').onsubmit = (e) => e.preventDefault();
 $('pick').onclick = () => $('files').click();
 $('files').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
-$('clear').onclick = () => { for (const i of items) if (i.worker) { i.worker.terminate(); running--; } items.length = 0; notice = ''; say(''); render(); };
+$('clear').onclick = () => { player.close(); for (const i of items) if (i.worker) { i.worker.terminate(); running--; } items.length = 0; notice = ''; say(''); render(); };
 const rows = () => table(items, pair(items).refs, settings);
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(toTsv(rows())); say('Tableau copié : collez-le dans Excel, Numbers ou un mail.'); } catch { say('Copie refusée par le navigateur.'); }

@@ -82,10 +82,11 @@ export async function analyze(reader, { mode51 = 'auto', onProgress = () => {}, 
   };
 }
 
+const NONE = new Float64Array(0);
 const PARAMS = ['x', 'y', 'z', 'w', 'd', 'h', 'gain'];
 
 // Une source et l'état d'interpolation de ses métadonnées.
-class Voice {
+export class Voice {
   constructor(src, mode, trim, bin) {
     Object.assign(this, { src, mode, trim, bin });
     this.i = -1;
@@ -94,7 +95,18 @@ class Voice {
     this.route = null;
   }
 
+  // Se place juste avant l'instant t ; le bloc précédent est rejoué pour retrouver
+  // une éventuelle interpolation en cours.
+  seek(t) {
+    const { blocks } = this.src;
+    let lo = 0, hi = blocks.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (blocks[m].start <= t) lo = m + 1; else hi = m; }
+    this.i = Math.max(-1, lo - 3);
+    return this;
+  }
+
   gains(b) {
+    if (!this.mode) return NONE; // écoute seule : pas de rendu enceintes
     if (this.src.lfe) return Float64Array.of(b.gain);
     const g = Float64Array.from([...gains51(b, this.mode, this.trim, this.src.trimBypass), ...panBlock('7.1.4', b)]);
     for (let k = 0; k < g.length; k++) g[k] *= b.gain;
@@ -146,7 +158,7 @@ class Voice {
       const nx = src.blocks[this.i + 1];
       if (nx && nx.start < b) b = nx.start;
       if (this.r1 > a && this.r1 < b) b = this.r1;
-      this.mix(x, a - t0, b - t0, a, speakers, lfe51, lfe714);
+      if (speakers) this.mix(x, a - t0, b - t0, a, speakers, lfe51, lfe714);
       a = b;
     }
     const after = ramping || this.fresh ? bin.route(src, this.now(t1).p) : before;

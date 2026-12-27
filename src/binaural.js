@@ -50,6 +50,11 @@ export class Binaural {
     this.cross = this.crossEnergy(fs);
   }
 
+  reset() {
+    this.buckets.clear();
+    for (const t of this.tail) t.fill(0);
+  }
+
   // G = FFT(hG + i·hD) : une seule multiplication complexe donne les deux oreilles.
   buildFilters() {
     const h = loadHrirs(), T = hrtf.taps, M = 1024;
