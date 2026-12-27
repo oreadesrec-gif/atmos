@@ -2,7 +2,7 @@ import { sliding, toLufs } from './loudness.js';
 import { Player } from './player.js';
 import { FORMATS } from './formats.js';
 import { drawRoom, drawMeters } from './monitor.js';
-import { fmt, clock, verdict, pair, binauralOf, fiveOf, check51, album, table, toCsv, toTsv, MODES } from './report.js';
+import { fmt, clock, verdict, pair, binauralOf, fiveOf, check51, album, table, binauralModes, toCsv, toTsv, MODES } from './report.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -198,8 +198,8 @@ function details(it, list, b, refs, taken) {
   const t = m?.trim51;
   if (r.kind === 'adm' && (!t || t.auto)) info.push(['Trims 5.1', 'automatiques, −3 dB sur surrounds et plafonds']);
   if (t && !t.auto) info.push(['Trims 5.1', `centre ${fmt(t.center, true)}, surround ${fmt(t.surround, true)}, plafond ${fmt(t.height, true)} dB`]);
-  const modes = Object.entries(m?.binaural ?? {});
-  if (modes.length) info.push(['Modes binauraux', modes.map(([k, n]) => `${n} ${k[0].toUpperCase() + k.slice(1)}`).join(', ')]);
+  const modes = binauralModes(r);
+  if (modes) info.push(['Modes binauraux du fichier', modes.groups.length === 1 ? modes.text : el('details', { className: 'modes' }, el('summary', {}, modes.text), ...modes.groups.map((g) => el('p', {}, el('b', {}, `${g.label} : `), g.names.join(', '))))]);
   const dl = el('dl', {}, ...info.flatMap(([k, x]) => [el('dt', {}, k), el('dd', {}, x)]));
   if (r.m51) {
     const mine = refs.get(it.id);

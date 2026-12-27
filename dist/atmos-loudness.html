@@ -132,6 +132,9 @@ svg text{fill:var(--soft);font-size:13px}
 @media(max-width:480px){.acts{width:100%}.acts button{flex:1 1 auto;padding-inline:10px}#drop:not(.empty) button{width:100%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media print{#player{display:none}header,#album{color:#000;background:none}#drop,#settings,.acts,.open,.foot,#method{display:none}#album small,header p{color:#444}.item{break-inside:avoid}}
+
+.modes summary { cursor: pointer; }
+.modes p { margin: 6px 0 0; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -788,6 +791,12 @@ svg text{fill:var(--soft);font-size:13px}
     };
   }
   var MODES = { standard: "Standard (Lo/Ro)", direct: "Direct render", balance: "Direct render avec room balance", plii: "Dolby Pro Logic IIx" };
+  function binauralModes(r) {
+    if (r.kind !== "adm" || !r.sources) return null;
+    const src = r.sources.filter((s) => !s.lfe), name = (s) => s.kind === "bed" ? `bed ${s.label}` : s.name;
+    const groups = [["off", "Off"], ["near", "Near"], ["mid", "Mid"], ["far", "Far"], [null, "non indiqué, traité en Mid"]].map(([mode, label]) => ({ label, names: src.filter((s) => (s.binaural ?? null) === mode).map(name) })).filter((g) => g.names.length);
+    return { groups, text: groups.map((g) => `${g.names.length} ${g.label}`).join(", ") };
+  }
   function table(items2, refs, { target, tpMax, offset }) {
     const rows2 = [[
       "Fichier",
@@ -805,6 +814,7 @@ svg text{fill:var(--soft);font-size:13px}
       "Binaural true peak (dBTP)",
       "Binaural LRA (LU)",
       "Origine binaural",
+      "Modes binauraux du fichier",
       "Binaural Apple intégrée (LKFS)",
       "Binaural Apple true peak (dBTP)",
       `Verdict (cible ${fmt(target)} LKFS, ${fmt(tpMax)} dBTP)`
@@ -813,7 +823,7 @@ svg text{fill:var(--soft);font-size:13px}
     const { taken, apple, real51 } = pair(items2);
     for (const i of items2) {
       if (i.error) {
-        rows2.push([i.name, ...Array(16).fill(""), `Erreur : ${i.error}`]);
+        rows2.push([i.name, ...Array(17).fill(""), `Erreur : ${i.error}`]);
         continue;
       }
       if (!i.result || taken.has(i.id)) continue;
@@ -834,6 +844,7 @@ svg text{fill:var(--soft);font-size:13px}
         n(b.truePeak),
         n(b.lra),
         b.source === "measured" ? b.from ? `mesuré (${b.from})` : "mesuré" : `estimé${offset ? ` (calibré ${fmt(offset, true)} dB)` : ""}`,
+        binauralModes(i.result)?.text ?? "",
         n(apple.get(i.id)?.result.binaural.integrated),
         n(apple.get(i.id)?.result.binaural.truePeak),
         verdict(m51, target, tpMax)?.text ?? ""
@@ -1086,8 +1097,8 @@ svg text{fill:var(--soft);font-size:13px}
     const t = m?.trim51;
     if (r.kind === "adm" && (!t || t.auto)) info.push(["Trims 5.1", "automatiques, −3 dB sur surrounds et plafonds"]);
     if (t && !t.auto) info.push(["Trims 5.1", `centre ${fmt(t.center, true)}, surround ${fmt(t.surround, true)}, plafond ${fmt(t.height, true)} dB`]);
-    const modes = Object.entries(m?.binaural ?? {});
-    if (modes.length) info.push(["Modes binauraux", modes.map(([k, n]) => `${n} ${k[0].toUpperCase() + k.slice(1)}`).join(", ")]);
+    const modes = binauralModes(r);
+    if (modes) info.push(["Modes binauraux du fichier", modes.groups.length === 1 ? modes.text : el("details", { className: "modes" }, el("summary", {}, modes.text), ...modes.groups.map((g) => el("p", {}, el("b", {}, `${g.label} : `), g.names.join(", "))))]);
     const dl = el("dl", {}, ...info.flatMap(([k, x]) => [el("dt", {}, k), el("dd", {}, x)]));
     if (r.m51) {
       const mine = refs.get(it.id);

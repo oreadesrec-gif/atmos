@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { titleKey, verdict, pair, binauralOf, calibration, fiveOf, check51, album, table, toCsv, fmt } from '../src/report.js';
+import { titleKey, verdict, pair, binauralOf, calibration, fiveOf, check51, album, table, toCsv, fmt, binauralModes } from '../src/report.js';
 
 const m = (i, tp = -3) => ({ integrated: i, truePeak: tp, maxM: i, maxS: i, lra: 5, peaks: [], hops: new Float64Array(100).fill(10 ** ((i + 0.691) / 10)) });
 const atmos = (id, name, i, b) => ({ id, name, result: { m51: m(i), m714: m(i - 1), mode51: 'standard', duration: 60, binaural: { ...m(b), simulated: true } } });
@@ -48,7 +48,7 @@ test('exports Dolby et Apple du même titre tenus séparés ; downmix et estimat
   assert.equal(refs.get(1).id, 2); assert.equal(apple.get(1).id, 3); assert.equal(apple.get(7).id, 8);
   assert.ok(!refs.has(7)); assert.deepEqual([...taken].sort(), [2, 3, 8]);
   assert.equal(calibration([items[0], items[6]], refs).offset, 3);
-  assert.match(table(items, refs, { target: -18, tpMax: -1, offset: 0 })[1].join('|'), /mesuré \(A_Binaural\.wav\)\|-14,0\|-3,0/);
+  assert.match(table(items, refs, { target: -18, tpMax: -1, offset: 0 })[1].join('|'), /mesuré \(A_Binaural\.wav\)\|\|-14,0\|-3,0/);
 });
 
 test('re-render 5.1 du Renderer : fait foi, écart affiché, nos propres exports écartés', () => {
@@ -62,4 +62,13 @@ test('re-render 5.1 du Renderer : fait foi, écart affiché, nos propres exports
   assert.equal(album(items, refs, 0).count, 4);
   const rows = table(items, refs, { target: -18, tpMax: -1, offset: 0 });
   assert.equal(rows.length, 5); assert.ok(rows.every((r) => r.length === rows[0].length)); assert.match(rows[1].join('|'), /Renderer \(A_5\.1\.wav\)\|-18,6/);
+});
+
+test('modes binauraux du fichier : comptés et nommés, absence d’indication signalée', () => {
+  const s = (name, binaural, x = {}) => ({ kind: 'object', name, binaural, lfe: false, ...x });
+  const r = { kind: 'adm', sources: [s('', 'mid', { kind: 'bed', label: 'L' }), s('', null, { kind: 'bed', label: 'LFE', lfe: true }), s('Voix', 'near'), s('Pad', 'far'), s('Chœur', null)] };
+  const m = binauralModes(r);
+  assert.equal(m.text, '1 Near, 1 Mid, 1 Far, 1 non indiqué, traité en Mid');
+  assert.deepEqual(m.groups.map((g) => g.names), [['Voix'], ['bed L'], ['Pad'], ['Chœur']]);
+  assert.equal(binauralModes({ kind: 'channels' }), null);
 });

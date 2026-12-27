@@ -119,18 +119,28 @@ export function album(items, refs, offset) {
 
 export const MODES = { standard: 'Standard (Lo/Ro)', direct: 'Direct render', balance: 'Direct render avec room balance', plii: 'Dolby Pro Logic IIx' };
 
+// Modes binauraux écrits dans le master (bloc dbmd), source par source. Une source sans
+// indication est traitée en Mid, comme le fait Dolby. Null si ce n'est pas un ADM.
+export function binauralModes(r) {
+  if (r.kind !== 'adm' || !r.sources) return null;
+  const src = r.sources.filter((s) => !s.lfe), name = (s) => (s.kind === 'bed' ? `bed ${s.label}` : s.name);
+  const groups = [['off', 'Off'], ['near', 'Near'], ['mid', 'Mid'], ['far', 'Far'], [null, 'non indiqué, traité en Mid']]
+    .map(([mode, label]) => ({ label, names: src.filter((s) => (s.binaural ?? null) === mode).map(name) })).filter((g) => g.names.length);
+  return { groups, text: groups.map((g) => `${g.names.length} ${g.label}`).join(', ') };
+}
+
 export function table(items, refs, { target, tpMax, offset }) {
   const rows = [['Fichier', 'Durée', 'Downmix 5.1', 'Origine 5.1', '5.1 intégrée (LKFS)', '5.1 true peak (dBTP)', '5.1 LRA (LU)', '5.1 court terme max', '5.1 momentanée max',
-    '7.1.4 intégrée (LKFS)', '7.1.4 true peak (dBTP)', 'Binaural intégrée (LKFS)', 'Binaural true peak (dBTP)', 'Binaural LRA (LU)', 'Origine binaural', 'Binaural Apple intégrée (LKFS)', 'Binaural Apple true peak (dBTP)', `Verdict (cible ${fmt(target)} LKFS, ${fmt(tpMax)} dBTP)`]];
+    '7.1.4 intégrée (LKFS)', '7.1.4 true peak (dBTP)', 'Binaural intégrée (LKFS)', 'Binaural true peak (dBTP)', 'Binaural LRA (LU)', 'Origine binaural', 'Modes binauraux du fichier', 'Binaural Apple intégrée (LKFS)', 'Binaural Apple true peak (dBTP)', `Verdict (cible ${fmt(target)} LKFS, ${fmt(tpMax)} dBTP)`]];
   const n = (v) => (v == null ? '' : Number.isFinite(v) ? v.toFixed(1).replace('.', ',') : '-inf');
   const { taken, apple, real51 } = pair(items);
   for (const i of items) {
-    if (i.error) { rows.push([i.name, ...Array(16).fill(''), `Erreur : ${i.error}`]); continue; }
+    if (i.error) { rows.push([i.name, ...Array(17).fill(''), `Erreur : ${i.error}`]); continue; }
     if (!i.result || taken.has(i.id)) continue;
     const { m714, mode51, duration } = i.result, m51 = fiveOf(i, real51), b = binauralOf(i, refs, offset);
     rows.push([i.name, clock(duration), mode51 ? MODES[mode51] : '', !m51 ? '' : real51.has(i.id) ? `Renderer (${real51.get(i.id).name})` : 'calculé', n(m51?.integrated), n(m51?.truePeak), n(m51?.lra), n(m51?.maxS), n(m51?.maxM),
       n(m714?.integrated), n(m714?.truePeak), n(b.integrated), n(b.truePeak), n(b.lra),
-      b.source === 'measured' ? (b.from ? `mesuré (${b.from})` : 'mesuré') : `estimé${offset ? ` (calibré ${fmt(offset, true)} dB)` : ''}`, n(apple.get(i.id)?.result.binaural.integrated), n(apple.get(i.id)?.result.binaural.truePeak), verdict(m51, target, tpMax)?.text ?? '']);
+      b.source === 'measured' ? (b.from ? `mesuré (${b.from})` : 'mesuré') : `estimé${offset ? ` (calibré ${fmt(offset, true)} dB)` : ''}`, binauralModes(i.result)?.text ?? '', n(apple.get(i.id)?.result.binaural.integrated), n(apple.get(i.id)?.result.binaural.truePeak), verdict(m51, target, tpMax)?.text ?? '']);
   }
   return rows;
 }

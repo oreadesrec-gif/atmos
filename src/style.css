@@ -125,3 +125,6 @@ svg text{fill:var(--soft);font-size:13px}
 @media(max-width:480px){.acts{width:100%}.acts button{flex:1 1 auto;padding-inline:10px}#drop:not(.empty) button{width:100%}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media print{#player{display:none}header,#album{color:#000;background:none}#drop,#settings,.acts,.open,.foot,#method{display:none}#album small,header p{color:#444}.item{break-inside:avoid}}
+
+.modes summary { cursor: pointer; }
+.modes p { margin: 6px 0 0; overflow-wrap: anywhere; }
