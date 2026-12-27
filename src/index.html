@@ -32,7 +32,8 @@
       <option value="balance">Direct + room balance</option><option value="plii">Pro Logic IIx</option></select></span></label>
     <label for="offset">Calibration binaurale <span><input id="offset" type="number" step="0.1" min="-20" max="20"> dB</span></label>
   </form>
-  <p id="calib" hidden></p>
+  <p id="gap" class="note" hidden></p>
+  <p id="calib" class="note" hidden></p>
 
   <section id="album" hidden aria-label="Résumé de l’ensemble"></section>
 
@@ -56,7 +57,7 @@
       <p><b>5.1.</b> C’est la mesure de référence des livraisons Atmos : beds et objets sont rendus en 5.1, puis mesurés selon ITU-R BS.1770-4 (LFE exclu de la loudness, inclus dans le true peak). Le downmix et les trims manuels inscrits dans le fichier sont appliqués. Dolby ne publie pas les valeurs de ses trims « automatiques » ; ils comptent pour 0 dB ici, et l’écart avec le Renderer peut venir de là quand le mix charge beaucoup les plafonds.</p>
       <p><b>7.1.4.</b> Même mesure sur un rendu 7.1.4, avec les pondérations BS.1770 pour les configurations immersives. À titre indicatif : aucune plateforme ne fixe de limite dessus.</p>
       <p><b>Binaural.</b> Un export binaural du Dolby Atmos Renderer déposé avec le master est mesuré tel quel : c’est la valeur à retenir. Sans lui, le chiffre est une estimation, faite avec les HRTF d’une tête Neumann KU100. Le moteur de Dolby est fermé : les réglages Near, Mid et Far sont lus mais rendus de la même façon, Off est respecté. Déposez un ou deux exports réels pour calibrer l’estimation sur vos mixes.</p>
-      <p><b>Entendre le moteur de Dolby.</b> Dans le Dolby Atmos Renderer (Windows ou Mac), ouvrez le master, ajoutez un re-render BIN et exportez-le (File, Export Audio, Re-renders). Déposez le WAV obtenu avec le master, sous le même nom de titre : « Titre_BIN.wav ». Un re-render 5.1 déposé de même est mesuré sur sa propre ligne et donne la valeur 5.1 exacte, trims automatiques compris.</p>
+      <p><b>Entendre le moteur de Dolby.</b> Dans le Dolby Atmos Renderer (Windows ou Mac), ouvrez le master, ajoutez un re-render BIN et exportez-le (File, Export Audio, Re-renders). Déposez le WAV obtenu avec le master, sous le même nom de titre : « Titre_BIN.wav ». Un re-render 5.1 déposé de même (« Titre_5.1.wav ») remplace le 5.1 calculé, et l’appli affiche l’écart entre les deux. Un ou deux titres suffisent pour ce contrôle ; les autres se mesurent ensuite d’un coup, sans passer par le Renderer.</p>
       <p><b>Entendre le moteur d’Apple.</b> Il n’existe que sur les appareils Apple. Sous Windows : exportez un MP4 « Music » depuis le Renderer, puis lisez-le sur un iPhone ou un iPad dans l’app Fichiers, avec des AirPods. Sur Mac : faites un bounce dans Logic Pro, réglé sur Apple Renderer, et déposez-le ici sous le nom « Titre_Apple.wav » pour le mesurer et le comparer.</p>
       <p><b>Écoute et moniteur.</b> Sans export réel, vous entendez l’estimation : utile pour repérer un passage ou un placement, pas pour valider un mix. Les écoutes 5.1 et 7.1.4 demandent une sortie audio ayant assez de canaux. Solo, coupures et exports WAV portent sur les rendus calculés ici ; le stéréo Lo/Ro n’applique pas les trims 2.0 du fichier.</p>
       <p>HRTF : SADIE II, University of York, licence Apache 2.0. Outil indépendant, sans lien avec Dolby Laboratories.</p>

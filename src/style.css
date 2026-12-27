@@ -29,7 +29,7 @@ button.main:hover{background:#c22f30}
 #settings label{font-size:14px;color:var(--soft)}
 #settings span{display:flex;align-items:center;gap:8px;margin-top:4px}
 #settings input,#settings select{width:100%;height:44px;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--axis);border-radius:6px;padding:0 10px}
-#calib{background:var(--panel);border-radius:8px;padding:10px 16px;margin:12px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.note{background:var(--panel);border-radius:8px;padding:10px 16px;margin:12px 0;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 #album{background:var(--head);color:#fff;border-radius:10px;margin-top:20px;padding:20px 24px;display:grid;grid-template-columns:1.5fr 1fr 1fr 1.5fr;gap:16px 28px;align-items:end}
 #album div{display:flex;flex-direction:column}
 #album small{font-size:14px;color:#c3c9cd}

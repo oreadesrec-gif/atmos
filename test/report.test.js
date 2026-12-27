@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { titleKey, verdict, pair, binauralOf, calibration, album, table, toCsv, fmt } from '../src/report.js';
+import { titleKey, verdict, pair, binauralOf, calibration, fiveOf, check51, album, table, toCsv, fmt } from '../src/report.js';
 
 const m = (i, tp = -3) => ({ integrated: i, truePeak: tp, maxM: i, maxS: i, lra: 5, peaks: [], hops: new Float64Array(100).fill(10 ** ((i + 0.691) / 10)) });
 const atmos = (id, name, i, b) => ({ id, name, result: { m51: m(i), m714: m(i - 1), mode51: 'standard', duration: 60, binaural: { ...m(b), simulated: true } } });
@@ -49,4 +49,17 @@ test('exports Dolby et Apple du même titre tenus séparés ; downmix et estimat
   assert.ok(!refs.has(7)); assert.deepEqual([...taken].sort(), [2, 3, 8]);
   assert.equal(calibration([items[0], items[6]], refs).offset, 3);
   assert.match(table(items, refs, { target: -18, tpMax: -1, offset: 0 })[1].join('|'), /mesuré \(A_Binaural\.wav\)\|-14,0\|-3,0/);
+});
+
+test('re-render 5.1 du Renderer : fait foi, écart affiché, nos propres exports écartés', () => {
+  const adm = (...a) => { const i = atmos(...a); Object.assign(i.result, { kind: 'adm', layout: 'Atmos' }); return i; };
+  const five = (id, name, i) => ({ id, name, result: { kind: 'channels', layout: '5.1', m51: m(i), m714: null, mode51: 'standard', duration: 60, binaural: { ...m(i), simulated: true } } });
+  const items = [adm(1, 'A_ADM.wav', -18, -19), five(2, 'A_5.1.wav', -18.6), stereo(3, 'A_BIN.wav', -16), adm(4, 'B_ADM.wav', -17, -19), five(5, 'B_ADM_5.1-appli.wav', -17), five(6, 'Autre 5.1.wav', -20)];
+  const { real51, taken, refs } = pair(items);
+  assert.deepEqual([...real51].map(([k, v]) => [k, v.id]), [[1, 2]]); assert.deepEqual([...taken].sort(), [2, 3]); assert.equal(refs.get(1).id, 3);
+  const c = check51(items, real51); assert.equal(c.count, 1); assert.ok(Math.abs(c.min - 0.6) < 1e-9);
+  assert.equal(fiveOf(items[0], real51).integrated, -18.6);
+  assert.equal(album(items, refs, 0).count, 4);
+  const rows = table(items, refs, { target: -18, tpMax: -1, offset: 0 });
+  assert.equal(rows.length, 5); assert.ok(rows.every((r) => r.length === rows[0].length)); assert.match(rows[1].join('|'), /Renderer \(A_5\.1\.wav\)\|-18,6/);
 });

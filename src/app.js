@@ -2,7 +2,7 @@ import { sliding, toLufs } from './loudness.js';
 import { Player } from './player.js';
 import { FORMATS } from './formats.js';
 import { drawRoom, drawMeters } from './monitor.js';
-import { fmt, clock, verdict, pair, binauralOf, calibration, album, table, toCsv, toTsv, MODES } from './report.js';
+import { fmt, clock, verdict, pair, binauralOf, calibration, fiveOf, check51, album, table, toCsv, toTsv, MODES } from './report.js';
 
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
@@ -80,7 +80,7 @@ const SERIES = [['m51', '5.1'], ['m714', '7.1.4'], ['bin', 'Binaural']];
 
 function render() {
   const focus = document.activeElement?.id;
-  const { refs, taken } = pair(items);
+  const { refs, taken, real51 } = pair(items);
   const { target, tpMax, offset } = settings;
   $('drop').classList.toggle('empty', !items.length);
   $('results').hidden = !items.length;
@@ -93,16 +93,25 @@ function render() {
     el('span', {}, `Vos exports binauraux réels se situent à ${fmt(cal.offset, true)} dB de l’estimation (${cal.count} titre${cal.count > 1 ? 's' : ''}${cal.count > 1 ? `, dispersion ${fmt(cal.spread)} dB` : ''}).`),
     el('button', { id: 'apply', type: 'button', onclick: () => { settings.offset = cal.offset; save(); } }, `Calibrer à ${fmt(cal.offset, true)} dB`));
 
+  const gap = check51(items, real51), g = $('gap');
+  g.hidden = !gap;
+  if (gap) {
+    const same = fmt(gap.min, true) === fmt(gap.max, true), titles = `${gap.count} titre${gap.count > 1 ? 's' : ''}`;
+    g.textContent = Math.max(Math.abs(gap.min), Math.abs(gap.max)) < 0.15
+      ? `Contrôle 5.1 : l’appli donne la même loudness que le Renderer à 0,1 dB près (${titles}).`
+      : `Contrôle 5.1 : l’appli mesure ${same ? fmt(gap.min, true) : `${fmt(gap.min, true)} à ${fmt(gap.max, true)}`} dB par rapport au Renderer (${titles}). Les titres sans export 5.1 peuvent avoir un écart du même ordre.`;
+  }
+
   const al = album(items, refs, offset), box = $('album');
   box.hidden = !al || al.count < 2;
   if (!box.hidden) {
-    const passing = items.filter((i) => i.result?.m51 && verdict(i.result.m51, target, tpMax).ok).length;
+    const passing = shown.filter((i) => i.result?.m51 && verdict(fiveOf(i, real51), target, tpMax).ok).length;
     const cell = (label, value, unit) => el('div', {}, el('small', {}, label), el('b', {}, value, unit ? el('i', {}, unit) : null));
     box.replaceChildren(
       cell(`Titres conformes à ${fmt(target)} LKFS`, `${passing} / ${al.count}`),
       cell('Album en 5.1', fmt(al.m51), 'LKFS'),
       cell(al.estimated ? 'Album en binaural, estimé' : 'Album en binaural', fmt(al.binaural), 'LKFS'),
-      cell(`Titre le plus fort : ${fmt(al.loudest.result.m51.integrated)} LKFS en 5.1`, al.loudest.name));
+      cell(`Titre le plus fort : ${fmt(al.loudest51)} LKFS en 5.1`, al.loudest.name));
   }
 
   $('legend').replaceChildren(...SERIES.map(([k, n]) => el('span', { className: 'key', style: `--c:var(--${k})` }, n)),
@@ -119,7 +128,7 @@ function render() {
 
 function measures(it, refs, offset) {
   const r = it.result, b = binauralOf(it, refs, offset);
-  return { b, list: [{ k: 'm51', n: '5.1', m: r.m51 }, { k: 'm714', n: '7.1.4', m: r.m714 }, { k: 'bin', n: 'Binaural', m: b, est: b.source === 'estimated' }].filter((x) => x.m) };
+  return { b, list: [{ k: 'm51', n: '5.1', m: fiveOf(it, pair(items).real51) }, { k: 'm714', n: '7.1.4', m: r.m714 }, { k: 'bin', n: 'Binaural', m: b, est: b.source === 'estimated' }].filter((x) => x.m) };
 }
 
 function card(it, refs, range, taken) {
@@ -134,7 +143,7 @@ function card(it, refs, range, taken) {
     return box;
   }
   const { list, b } = measures(it, refs, offset);
-  const v = verdict(it.result.m51, target, tpMax);
+  const v = verdict(list[0].k === 'm51' ? list[0].m : null, target, tpMax);
   const st = v ? [`state ${v.ok ? 'ok' : 'ko'}`, icon(v.ok ? CHECK : CROSS), v.text] : ['state', null, 'Fichier stéréo ou binaural, mesuré tel quel'];
   id.append(el('div', { className: st[0] }, st[1], el('span', {}, st[2])));
   const toggle = () => { it.open = !it.open; render(); };
@@ -175,19 +184,22 @@ function details(it, list, b, refs, taken) {
     el('span', { className: 'key dash' }, `Cible ${fmt(settings.target)}`));
 
   const ap = pair(items).apple.get(it.id);
-  const rowsOf = ap ? [...list, { n: 'Binaural Apple', m: ap.result.binaural }] : list;
+  const five = pair(items).real51.get(it.id);
+  const rowsOf = [five && { n: '5.1 calculé par l’appli', m: r.m51 }, ap && { n: 'Binaural Apple', m: ap.result.binaural }].filter(Boolean);
+  rowsOf.unshift(...list.map((x) => (five && x.k === 'm51' ? { ...x, n: '5.1 du Renderer' } : x)));
   const measure = el('table', {}, el('thead', {}, el('tr', {}, ...['Mesure', 'Intégrée', 'LRA', 'Court terme max', 'Momentanée max', 'True peak', 'Canal et instant'].map((t) => el('th', { scope: 'col' }, t)))),
     el('tbody', {}, ...rowsOf.map((x) => el('tr', {}, el('th', { scope: 'row' }, x.est ? 'Binaural estimé' : x.n), ...[fmt(x.m.integrated), fmt(x.m.lra), fmt(x.m.maxS), fmt(x.m.maxM), fmt(x.m.truePeak),
       Number.isFinite(x.m.truePeak) ? `${x.m.truePeakChannel} à ${clock(x.m.truePeakAt)}` : '–'].map((t) => el('td', {}, t))))));
   const tpSrc = list[0], peaks = el('table', {}, el('thead', {}, el('tr', {}, ...tpSrc.m.peaks.map((p) => el('th', { scope: 'col' }, p.name)))), el('tbody', {}, el('tr', {}, ...tpSrc.m.peaks.map((p) => el('td', {}, fmt(p.db))))));
 
   const info = [['Format', `${r.layout === 'Atmos' ? 'ADM BWF Dolby Atmos' : `WAV ${r.layout}`}, ${r.channels} canaux, ${r.sampleRate / 1000} kHz, ${r.bits} bits`.replace('.', r.layout.includes('.') ? '.' : ',')], ['Durée', clock(r.duration)]];
-  const v = verdict(r.m51, settings.target, settings.tpMax);
+  const v = verdict(r.m51 && list[0].m, settings.target, settings.tpMax);
   if (v?.gain) info.push(['Correction', `Baisser le mix de ${fmt(-v.gain)} dB pour respecter la cible et le true peak`]);
   if (m?.programme) info.push(['Programme', m.programme]);
   if (r.kind === 'adm') info.push(['Contenu', `${m.bedChannels} canaux de bed, ${m.objects} objet${m.objects > 1 ? 's' : ''}`]);
   if (m?.tool) info.push(['Créé avec', m.tool]);
   if (r.mode51) info.push(['Downmix 5.1', `${MODES[r.mode51]}${settings.mode51 !== 'auto' ? ' (imposé)' : m?.downmix51 ? ' (lu dans le fichier)' : ' (par défaut)'}`]);
+  if (five) info.push(['Source 5.1', five.name]);
   const t = m?.trim51;
   if (t && !t.auto) info.push(['Trims 5.1', `centre ${fmt(t.center, true)}, surround ${fmt(t.surround, true)}, plafond ${fmt(t.height, true)} dB`]);
   const modes = Object.entries(m?.binaural ?? {});
@@ -441,7 +453,7 @@ $('rgo').onclick = () => {
   if (exporting) { stopExport('Export annulé.'); return; }
   const it = player.item, mode = $('rfmt').value, muted = mutedOf(it), partial = muted.some(Boolean);
   if (muted.every(Boolean)) { $('rinfo').textContent = 'Toutes les sources sont coupées.'; return; }
-  const name = `${it.name.replace(/\.\w+$/, '')}_${{ bin: 'Binaural-estime', '2.0': 'Stereo-LoRo' }[mode] ?? mode}${partial ? '_partiel' : ''}.wav`;
+  const name = `${it.name.replace(/\.\w+$/, '')}_${{ bin: 'Binaural-estime', '2.0': 'Stereo-LoRo' }[mode] ?? `${mode}-appli`}${partial ? '_partiel' : ''}.wav`;
   const w = (exporting = new Worker(WORKER_URL));
   $('rgo').textContent = 'Annuler'; $('rinfo').textContent = 'Rendu en cours…';
   w.onerror = (e) => stopExport(`Export impossible : ${e.message || 'mémoire insuffisante ?'}`);
