@@ -8,23 +8,16 @@
 <style>/*__CSS__*/</style>
 </head>
 <body>
-<header>
-  <div class="wrap">
-    <h1>Loudness Atmos</h1>
-    <p>Mesure 5.1, 7.1.4 et binaural de plusieurs titres. Les fichiers sont lus sur votre ordinateur et n’en sortent pas.</p>
+<header class="wrap">
+  <h1>Loudness Atmos</h1>
+  <div id="tools">
+    <button id="tune" type="button" aria-expanded="false" aria-controls="settings"></button>
+    <button id="copy" type="button">Copier le tableau</button>
+    <button id="csv" type="button">Exporter en CSV</button>
+    <button id="clear" type="button">Tout retirer</button>
+    <button id="add" class="main" type="button">Ajouter des fichiers</button>
   </div>
-</header>
-<main class="wrap">
-  <section id="drop" aria-label="Ajout de fichiers">
-    <div>
-      <strong>Déposez vos masters ou un dossier</strong>
-      <span>ADM BWF Dolby Atmos, WAV 5.1 à 9.1.6, ou exports binauraux stéréo</span>
-    </div>
-    <button id="pick" class="main" type="button">Choisir des fichiers</button>
-    <input id="files" type="file" accept=".wav,.bwf,.adm,.bw64,audio/wav" multiple hidden>
-  </section>
-
-  <form id="settings" autocomplete="off">
+  <form id="settings" autocomplete="off" hidden>
     <label for="target">Cible intégrée <span><input id="target" type="number" step="0.1" min="-40" max="0"> LKFS</span></label>
     <label for="tpMax">True peak max <span><input id="tpMax" type="number" step="0.1" min="-20" max="3"> dBTP</span></label>
     <label for="mode51">Downmix 5.1 <span><select id="mode51">
@@ -32,25 +25,39 @@
       <option value="balance">Direct + room balance</option><option value="plii">Pro Logic IIx</option></select></span></label>
     <label for="offset">Calibration binaurale <span><input id="offset" type="number" step="0.1" min="-20" max="20"> dB</span></label>
   </form>
-  <p id="gap" class="note" hidden></p>
-  <div id="learn" class="note" hidden></div>
-
-  <section id="album" hidden aria-label="Résumé de l’ensemble"></section>
-
-  <section id="results" hidden aria-label="Titres">
-    <div class="bar">
-      <h2>Titres</h2>
-      <p id="legend"></p>
-      <div class="acts">
-        <button id="copy" type="button">Copier le tableau</button>
-        <button id="csv" type="button">Exporter en CSV</button>
-        <button id="clear" type="button">Tout retirer</button>
+</header>
+<main>
+  <section id="drop" aria-label="Ajout de fichiers">
+    <div class="wrap">
+      <div>
+        <h2>Déposez vos masters Atmos</h2>
+        <p>Un titre, un album ou un dossier entier : loudness et true peak en 5.1, 7.1.4 et binaural, d’un seul coup.</p>
+        <button id="pick" type="button">Choisir des fichiers</button>
+        <p class="fine">ADM BWF Dolby Atmos, WAV 5.1 à 9.1.6, exports binauraux stéréo. Les fichiers sont lus sur votre ordinateur et n’en sortent pas.</p>
       </div>
+      <svg id="room" viewBox="0 0 640 440" role="img" aria-label="Salle 7.1.4 vue depuis le fond, avec trois objets autour de l’auditeur"></svg>
     </div>
+    <input id="files" type="file" accept=".wav,.bwf,.adm,.bw64,audio/wav" multiple hidden>
+  </section>
+
+  <section id="album" class="wrap" hidden aria-label="Résumé de l’ensemble">
+    <div id="score"></div>
+    <figure>
+      <figcaption>Loudness 5.1 de l’album, titre après titre <span>trait épais : intégrée ; pointillé : cible ; clic : écouter</span></figcaption>
+      <div id="strip"></div>
+    </figure>
+    <div id="facts"></div>
+  </section>
+
+  <div id="sync" class="wrap" hidden><p id="gap" hidden></p><div id="learn" hidden></div></div>
+
+  <section id="results" class="wrap" hidden aria-label="Titres">
+    <div id="heads"></div>
     <div id="list"></div>
   </section>
-  <p id="live" role="status" aria-live="polite"></p>
+  <p id="live" class="wrap" role="status" aria-live="polite"></p>
 
+  <div class="wrap">
   <details id="method">
     <summary>Comment les chiffres sont obtenus</summary>
     <div>
@@ -64,6 +71,7 @@
       <p>HRTF : SADIE II, University of York, licence Apache 2.0. Outil indépendant, sans lien avec Dolby Laboratories.</p>
     </div>
   </details>
+  </div>
 </main>
 <section id="player" hidden aria-label="Écoute">
   <div id="monitor" hidden>

@@ -11,5 +11,9 @@ Panoramique et étendue d'objet (src/panner.js)
   référence EBU ADM Renderer. Copyright (c) 2018-2019 EBU ADM Renderer Authors.
   Licence BSD 3-Clause Clear : licenses/EBU-ADM-Renderer-BSD-3-Clause-Clear.txt
 
+Police Manrope (src/manrope.woff2, intégrée à dist/atmos-loudness.html)
+  Copyright 2018 The Manrope Project Authors. Licence SIL OFL 1.1 :
+  licenses/Manrope-OFL-1.1.txt
+
 Dolby et Dolby Atmos sont des marques de Dolby Laboratories. Outil indépendant,
 ni affilié ni approuvé.
